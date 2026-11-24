@@ -63,3 +63,42 @@ jobs:
       - name: Gitleaks
         run: |
           docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 detect --source /repo --redact -v
+
+  # Despliegue continuo: solo push/merge a develop y solo si TODOS los trabajos anteriores pasaron.
+  # Los PR abiertos nunca despliegan. La llave SSH solo puede ejecutar ~/bin/volvo-desplegar en el servidor
+  # (comando forzado); ver scripts/servidor/desplegar.sh y docs/despliegue-oracle.md.
+  deploy:
+    name: Desplegar en telematica.predictaitl.me
+    needs: [backend, edge, frontend, infra, secret-scan]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    environment:
+      name: servidor
+      url: https://telematica.predictaitl.me
+    concurrency:
+      group: despliegue-servidor
+      cancel-in-progress: false
+    env:
+      DEPLOY_HOST: telematica.predictaitl.me
+    steps:
+      - uses: actions/checkout@v4
+      - name: Empaquetar el commit (solo archivos versionados)
+        run: git archive --format=tar.gz -o "$RUNNER_TEMP/release.tgz" "$GITHUB_SHA"
+      - name: Enviar y desplegar
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          test -n "$SSH_KEY" && test -n "$KNOWN_HOSTS" || { echo "::error::Faltan los secretos DEPLOY_SSH_KEY / DEPLOY_KNOWN_HOSTS"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
+            "ubuntu@$DEPLOY_HOST" "desplegar $GITHUB_SHA" < "$RUNNER_TEMP/release.tgz"
+      - name: Comprobar desde internet
+        run: |
+          for i in $(seq 1 10); do
+            curl -sf -o /dev/null "https://$DEPLOY_HOST/api/health" && { echo "En línea: https://$DEPLOY_HOST"; exit 0; }
+            sleep 6
+          done
+          echo "::error::El sitio no responde desde internet"; exit 1
