@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 // Sesión del operador (Keycloak → backend /api/auth). Ver backend-api/app/api/auth.py.
 export type Role = "tecnico" | "responsable" | "chofer";
@@ -35,11 +35,20 @@ export const ROLE_NAMES: Record<Role, string> = {
 };
 
 export type SessionStatus = "loading" | "signed-out" | "ready" | "error";
+/**
+ * Por qué no hay sesión (solo con status "signed-out"):
+ *  - inicial:  primera visita sin sesión → se va directo al formulario de Keycloak.
+ *  - expirada: había sesión y el backend la dio por terminada (límite de 15 min o revocada).
+ *  - cerrada:  el usuario pulsó "Salir".
+ */
+export type SignedOutReason = "inicial" | "expirada" | "cerrada";
 
 /** Consulta /api/auth/me al cargar y cada 15 s (detecta sesión expirada o revocada). */
 export function useSession() {
   const [user, setUser] = useState<User | null>(null);
   const [status, setStatus] = useState<SessionStatus>("loading");
+  const [motivo, setMotivo] = useState<SignedOutReason>("inicial");
+  const tuvoSesion = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -50,9 +59,14 @@ export function useSession() {
         if (response.status === 401) {
           setUser(null);
           setStatus("signed-out");
+          if (tuvoSesion.current) {
+            tuvoSesion.current = false;
+            setMotivo((m) => (m === "cerrada" ? m : "expirada"));
+          }
         } else if (response.ok) {
           const current: User = await response.json();
           if (active) {
+            tuvoSesion.current = true;
             setUser(current);
             setStatus("ready");
           }
@@ -79,6 +93,8 @@ export function useSession() {
     try {
       const response = await fetch("/api/auth/logout", { method: "POST" });
       if (!response.ok) throw new Error("No se pudo cerrar la sesión");
+      tuvoSesion.current = false;
+      setMotivo("cerrada");
       setUser(null);
       setStatus("signed-out");
     } catch {
@@ -87,7 +103,7 @@ export function useSession() {
     }
   }, []);
 
-  return { user, status, logout };
+  return { user, status, motivo, logout };
 }
 
 // ---------------------------------------------------------------- Modo demo
@@ -128,5 +144,6 @@ const DEMO_USERS: Record<Role, User> = {
 export function useDemoSession() {
   const param = new URLSearchParams(location.search).get("demo");
   const user = DEMO_USERS[param && param in DEMO_USERS ? (param as Role) : "tecnico"];
-  return { user: user as User | null, status: "ready" as SessionStatus, logout: async () => {} };
+  const motivo: SignedOutReason = "inicial";
+  return { user: user as User | null, status: "ready" as SessionStatus, motivo, logout: async () => {} };
 }

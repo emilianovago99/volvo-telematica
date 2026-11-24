@@ -99,7 +99,13 @@ Una unidad pertenece a una sola empresa. Para revisar la interfaz sin backend: `
 `/?demo`, `/?demo=responsable` o `/?demo=chofer`. Reinicia el backend tras cambiar asignaciones: las sesiones
 locales se perderán. Tras editar el archivo del realm, recrea Keycloak con
 `docker compose up -d --force-recreate keycloak`; esto borra el estado del Keycloak de demo y vuelve a importar
-los usuarios. Los cambios en grupos se reflejan en nuevas sesiones. No se ofrece interfaz de administración
+los usuarios. Los cambios en grupos se reflejan en nuevas sesiones.
+
+La pantalla de inicio de sesión de Keycloak usa el tema `identity/themes/telematica` (misma identidad visual que
+el dashboard, en español). Keycloak corre en modo desarrollo sin caché de temas, así que los cambios de CSS o de
+textos se ven al recargar la página; solo cambiar `loginTheme` u otros ajustes del realm requiere recrearlo. Si un
+inicio de sesión es rechazado, el backend regresa a `/?error=<código>` (`cancelado`, `sesion_vencida`, `sin_rol`,
+`sin_unidad`, `no_autorizado`) y el dashboard muestra el mensaje correspondiente. No se ofrece interfaz de administración
 en esta demo.
 
 **Paneles personalizables.** Debajo del detalle de la unidad y en el resumen de flota, **Personalizar** permite

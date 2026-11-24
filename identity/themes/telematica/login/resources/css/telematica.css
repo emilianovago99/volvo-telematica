@@ -1,0 +1,275 @@
+/*
+ * Identidad del dashboard sobre PatternFly v5 (keycloak.v2). Mismos tokens que
+ * frontend-dashboard/src/index.css; todo texto cumple WCAG AA sobre su fondo.
+ */
+:root {
+  --tc-canvas: #f4f5f7;
+  --tc-surface: #ffffff;
+  --tc-line: #e3e6ea;
+  --tc-field: #8a919c;
+  --tc-ink: #1b1d21;
+  --tc-muted: #4b5361;
+  --tc-accent: #0b6b7d;
+  --tc-accent-hover: #095866;
+  --tc-chrome: #e9eaec;
+  --tc-bad: #b42318;
+  --tc-bad-soft: #fbeae8;
+  --tc-warn: #8a5700;
+  --tc-warn-soft: #fbf1df;
+  --tc-ok: #1a6b40;
+  --tc-ok-soft: #e7f4ec;
+  --tc-accent-soft: #e3f1f4;
+  --tc-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  --pf-v5-global--FontFamily--text: var(--tc-font);
+  --pf-v5-global--FontFamily--heading: var(--tc-font);
+  --pf-v5-global--primary-color--100: var(--tc-accent);
+  --pf-v5-global--primary-color--200: var(--tc-accent-hover);
+  --pf-v5-global--link--Color: var(--tc-accent);
+  --pf-v5-global--link--Color--hover: var(--tc-accent-hover);
+  --pf-v5-global--Color--100: var(--tc-ink);
+  --pf-v5-global--Color--200: var(--tc-muted);
+  --pf-v5-global--BorderRadius--sm: 8px;
+  color-scheme: light;
+}
+
+/* Fondo liso en lugar de la imagen de Keycloak. */
+.login-pf body,
+#keycloak-bg {
+  background: var(--tc-canvas);
+  color: var(--tc-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.pf-v5-c-login {
+  min-height: 100vh;
+  align-items: center;
+  padding: 24px 16px;
+}
+
+.pf-v5-c-login__container {
+  grid-template-columns: minmax(0, 24rem);
+  row-gap: 20px;
+  justify-content: center;
+  width: 100%;
+  padding: 0;
+}
+
+/* Marca: isotipo + "Telemática de carrocería", igual que la barra del dashboard. */
+.pf-v5-c-login__header {
+  padding: 0;
+  margin: 0 !important;
+}
+
+#kc-header-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  line-height: 1.3;
+  color: var(--tc-ink) !important;
+}
+
+#kc-header-wrapper::before {
+  content: "";
+  width: 32px;
+  height: 32px;
+  flex: none;
+  background: url("../img/isotipo.svg") no-repeat center / contain;
+}
+
+/* Tarjeta */
+.pf-v5-c-login__main {
+  background: var(--tc-surface);
+  border: 1px solid var(--tc-line);
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgb(16 24 40 / 0.06);
+  overflow: hidden;
+}
+
+.pf-v5-c-login__main-header {
+  padding: 32px 32px 8px;
+}
+
+.pf-v5-c-login__main-body {
+  padding: 8px 32px 32px;
+}
+
+#kc-page-title {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--tc-ink);
+}
+
+/* Campos — borde de 3.3:1 sobre blanco (WCAG 1.4.11, límites de controles). */
+.pf-v5-c-form__label-text {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--tc-ink);
+}
+
+.pf-v5-c-form-control,
+.pf-v5-c-input-group .pf-v5-c-button.pf-m-control {
+  min-height: 44px;
+  border-radius: 8px;
+}
+
+.pf-v5-c-form-control::before,
+.pf-v5-c-input-group .pf-v5-c-button.pf-m-control::after {
+  border: 1px solid var(--tc-field) !important;
+  border-radius: 8px;
+}
+
+.pf-v5-c-form-control::after {
+  border: 0 !important;
+}
+
+/* Contraseña + botón de mostrar: un solo campo con esquinas compartidas. */
+.pf-v5-c-input-group .pf-v5-c-input-group__item:first-child .pf-v5-c-form-control,
+.pf-v5-c-input-group .pf-v5-c-input-group__item:first-child .pf-v5-c-form-control::before {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.pf-v5-c-input-group .pf-v5-c-button.pf-m-control,
+.pf-v5-c-input-group .pf-v5-c-button.pf-m-control::after {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left-width: 0 !important;
+}
+
+.pf-v5-c-input-group .pf-v5-c-button.pf-m-control {
+  min-width: 44px;
+  color: var(--tc-muted);
+}
+
+/* Un solo anillo de foco: en el contorno del campo, no en el <input> interno. */
+.pf-v5-c-form-control:focus-within::before {
+  border-color: var(--tc-accent) !important;
+  box-shadow: 0 0 0 1px var(--tc-accent);
+}
+
+.pf-v5-c-form-control input:focus-visible {
+  outline: none;
+}
+
+/* Botón principal: altura táctil 44 px, color de acento del dashboard. */
+.pf-v5-c-button.pf-m-primary {
+  min-height: 44px;
+  border-radius: 8px;
+  font-weight: 500;
+  background-color: var(--tc-accent);
+}
+
+.pf-v5-c-button.pf-m-primary:hover,
+.pf-v5-c-button.pf-m-primary:focus {
+  background-color: var(--tc-accent-hover);
+}
+
+:where(a, button, select):focus-visible {
+  outline: 2px solid var(--tc-accent);
+  outline-offset: 2px;
+}
+
+/* Campo de solo lectura (usuario ya elegido al reautenticar): fondo gris, distinto de uno editable. */
+.pf-v5-c-form-control.pf-m-readonly {
+  background: var(--tc-chrome);
+  color: var(--tc-ink);
+}
+
+#reset-login {
+  color: var(--tc-muted);
+}
+
+#reset-login:hover {
+  color: var(--tc-accent);
+}
+
+/* Avisos: color según el tipo (semántico), siempre con ícono + texto, nunca solo color.
+   Contraste del texto sobre su fondo suave ≥ 4.5:1 (mismos pares que el dashboard). */
+.pf-v5-c-alert {
+  --pf-v5-c-alert--BoxShadow: none;
+  --pf-v5-c-alert--BorderTopWidth: 0;
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+
+.pf-v5-c-alert .pf-v5-c-alert__title {
+  font-weight: 500;
+}
+
+.pf-v5-c-alert.pf-m-info {
+  background: var(--tc-accent-soft);
+  border-color: #bfdde4;
+}
+.pf-v5-c-alert.pf-m-info .pf-v5-c-alert__icon,
+.pf-v5-c-alert.pf-m-info .pf-v5-c-alert__title {
+  color: var(--tc-accent);
+}
+
+.pf-v5-c-alert.pf-m-danger {
+  background: var(--tc-bad-soft);
+  border-color: #f2c4bf;
+}
+.pf-v5-c-alert.pf-m-danger .pf-v5-c-alert__icon,
+.pf-v5-c-alert.pf-m-danger .pf-v5-c-alert__title {
+  color: var(--tc-bad);
+}
+
+.pf-v5-c-alert.pf-m-warning {
+  background: var(--tc-warn-soft);
+  border-color: #efd9ad;
+}
+.pf-v5-c-alert.pf-m-warning .pf-v5-c-alert__icon,
+.pf-v5-c-alert.pf-m-warning .pf-v5-c-alert__title {
+  color: var(--tc-warn);
+}
+
+.pf-v5-c-alert.pf-m-success {
+  background: var(--tc-ok-soft);
+  border-color: #bfe0cb;
+}
+.pf-v5-c-alert.pf-m-success .pf-v5-c-alert__icon,
+.pf-v5-c-alert.pf-m-success .pf-v5-c-alert__title {
+  color: var(--tc-ok);
+}
+
+/* Error junto al campo que lo causa: ícono + texto + borde, nunca solo color. */
+.pf-v5-c-helper-text__item.pf-m-error,
+.pf-v5-c-helper-text__item-text.pf-m-error {
+  color: var(--tc-bad);
+}
+
+.pf-v5-c-helper-text__item.pf-m-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 14px;
+}
+
+.pf-v5-c-helper-text__item.pf-m-error::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  flex: none;
+  background: url("../img/aviso.svg") no-repeat center / contain;
+}
+
+.pf-v5-c-form-control:has(input[aria-invalid="true"])::before,
+.pf-v5-c-input-group:has(input[aria-invalid="true"]) .pf-v5-c-button.pf-m-control::after {
+  border-color: var(--tc-bad) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}

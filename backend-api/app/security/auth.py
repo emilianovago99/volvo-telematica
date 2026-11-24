@@ -26,6 +26,18 @@ GROUP_ROLES: dict[str, Role] = {
 }
 
 
+LoginErrorCode = Literal["sesion_vencida", "sin_rol", "sin_unidad", "no_autorizado"]
+
+
+class LoginError(ValueError):
+    """Inicio de sesión rechazado. ``code`` es un valor fijo que el dashboard traduce a un mensaje;
+    nunca se envía al navegador el texto del error ni datos del token."""
+
+    def __init__(self, code: LoginErrorCode, detail: str) -> None:
+        super().__init__(detail)
+        self.code: LoginErrorCode = code
+
+
 @dataclass(frozen=True)
 class Empresa:
     id: str
@@ -168,7 +180,7 @@ class AuthService:
         self._prune()
         attempt = self.attempts.pop(state, None)
         if attempt is None:
-            raise ValueError("Inicio de sesión vencido o inválido")
+            raise LoginError("sesion_vencida", "Inicio de sesión vencido o inválido")
         endpoint = f"{self.settings.oidc_internal_url}/protocol/openid-connect"
         async with httpx.AsyncClient(timeout=10.0) as client:
             response = await client.post(f"{endpoint}/token", data={
@@ -186,30 +198,30 @@ class AuthService:
         keys = keys_response.json()["keys"]
         key_data = next((key for key in keys if key.get("kid") == header.get("kid")), None)
         if key_data is None or header.get("alg") != "RS256":
-            raise ValueError("Clave de identidad no reconocida")
+            raise LoginError("no_autorizado", "Clave de identidad no reconocida")
         claims = jwt.decode(
             id_token, PyJWK.from_dict(key_data).key, algorithms=["RS256"],
             audience=self.settings.oidc_client_id, issuer=self.settings.oidc_issuer,
             options={"require": ["exp", "iat", "sub", "iss", "aud", "nonce"]},
         )
         if not secrets.compare_digest(claims["nonce"], attempt.nonce):
-            raise ValueError("Nonce de identidad inválido")
+            raise LoginError("no_autorizado", "Nonce de identidad inválido")
         subject = claims["sub"]
         groups = claims.get("groups", [])
         if not isinstance(subject, str) or not isinstance(groups, list) or not all(
             isinstance(group, str) for group in groups
         ):
-            raise ValueError("Identidad o grupos inválidos")
+            raise LoginError("no_autorizado", "Identidad o grupos inválidos")
         roles = {GROUP_ROLES[group] for group in groups if group in GROUP_ROLES}
         if len(roles) != 1:
-            raise ValueError("Usuario sin un rol único")
+            raise LoginError("sin_rol", "Usuario sin un rol único")
         role = roles.pop()
         empresas = self.assignments.scope(subject, role)
         if not empresas:
-            raise ValueError("Usuario sin unidades asignadas para su rol")
+            raise LoginError("sin_unidad", "Usuario sin unidades asignadas para su rol")
         username = claims.get("preferred_username", subject)
         if not isinstance(username, str):
-            raise ValueError("Nombre de usuario inválido")
+            raise LoginError("no_autorizado", "Nombre de usuario inválido")
         buses = frozenset(bus for empresa in empresas for bus in empresa.buses)
         principal = Principal(subject, username, role, buses, empresas)
         token = secrets.token_urlsafe(32)

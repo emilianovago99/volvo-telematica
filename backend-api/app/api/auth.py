@@ -2,6 +2,7 @@
 
 import logging
 import secrets
+from typing import Literal
 
 import asyncpg
 import httpx
@@ -10,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from app.security import permisos
-from app.security.auth import AuthService
+from app.security.auth import AuthService, LoginError, LoginErrorCode
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/auth")
@@ -29,17 +30,34 @@ async def login(request: Request) -> RedirectResponse:
     return response
 
 
+def _login_failed(code: LoginErrorCode | Literal["cancelado"]) -> RedirectResponse:
+    """Regresa al dashboard con un código fijo (el dashboard muestra el mensaje) en vez de un JSON."""
+    response = RedirectResponse(f"/?error={code}", status_code=303)
+    response.delete_cookie(
+        "volvo_login_state", path="/api/auth/callback", secure=True, httponly=True, samesite="lax",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @router.get("/callback")
-async def callback(request: Request, state: str = "", code: str = "") -> RedirectResponse:
+async def callback(request: Request, state: str = "", code: str = "", error: str = "") -> RedirectResponse:
     auth: AuthService = request.app.state.auth
     cookie_state = request.cookies.get("volvo_login_state", "")
+    if error:
+        # Keycloak regresa sin código (p. ej. access_denied si el usuario cancela).
+        logger.info("Inicio de sesión cancelado por el proveedor de identidad: %s", error[:64])
+        return _login_failed("cancelado")
     if not state or not code or not secrets.compare_digest(state, cookie_state):
-        raise HTTPException(status_code=400, detail="Solicitud de inicio de sesión inválida")
+        return _login_failed("sesion_vencida")
     try:
         token = await auth.finish_login(state, code)
+    except LoginError as exc:
+        logger.warning("Inicio de sesión rechazado: %s", exc.code)
+        return _login_failed(exc.code)
     except (httpx.HTTPError, jwt.InvalidTokenError, ValueError, KeyError, TypeError) as exc:
         logger.warning("Inicio de sesión rechazado: %s", type(exc).__name__)
-        raise HTTPException(status_code=403, detail="No fue posible autorizar la cuenta") from exc
+        return _login_failed("no_autorizado")
     response = RedirectResponse("/", status_code=303)
     response.delete_cookie(
         "volvo_login_state", path="/api/auth/callback", secure=True, httponly=True, samesite="lax",

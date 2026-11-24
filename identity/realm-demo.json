@@ -1,6 +1,12 @@
 {
   "realm": "volvo-demo",
   "enabled": true,
+  "displayName": "Telemática de carrocería",
+  "displayNameHtml": "Telemática de carrocería",
+  "loginTheme": "telematica",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["es"],
+  "defaultLocale": "es",
   "registrationAllowed": false,
   "resetPasswordAllowed": false,
   "groups": [

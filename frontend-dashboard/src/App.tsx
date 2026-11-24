@@ -14,7 +14,7 @@ import { useLayout } from "./hooks/useLayout";
 import { useResumen, type Horas } from "./hooks/useResumen";
 import { useLiveTelemetry } from "./hooks/useLiveTelemetry";
 import { useNow } from "./hooks/useNow";
-import { useDemoSession, useSession, type Empresa, type SessionStatus, type User } from "./hooks/useSession";
+import { useDemoSession, useSession, type Empresa, type SessionStatus, type SignedOutReason, type User } from "./hooks/useSession";
 import { useEmpresas } from "./lib/empresas";
 import { libreaDe, modeloDe } from "./lib/flota";
 import { formatHora, formatRelativo } from "./lib/format";
@@ -377,31 +377,97 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   );
 }
 
-function Gate({ status }: { status: SessionStatus }) {
+/** Códigos fijos que el backend pone en /?error= cuando rechaza un inicio de sesión (api/auth.py). */
+const LOGIN_ERRORS: Record<string, string> = {
+  cancelado: "Se canceló el inicio de sesión.",
+  sesion_vencida: "El inicio de sesión tardó demasiado o se abrió en otra pestaña. Vuelve a intentarlo.",
+  sin_rol:
+    "Tu cuenta no tiene un perfil en el sistema (técnico, responsable o chofer). Pide acceso a quien administra tu empresa.",
+  sin_unidad:
+    "Tu cuenta no tiene unidades asignadas. Si eres chofer, pide a tu responsable que te asigne un autobús.",
+  no_autorizado: "No fue posible verificar tu cuenta. Vuelve a intentarlo; si sigue pasando, contacta a soporte.",
+};
+
+/** Lee y retira ?error= de la URL (para que recargar no repita el mensaje). Solo acepta códigos conocidos. */
+function tomarErrorDeLogin(): string | undefined {
+  const params = new URLSearchParams(location.search);
+  const code = params.get("error");
+  if (code === null) return undefined;
+  params.delete("error");
+  const query = params.toString();
+  window.history.replaceState(null, "", location.pathname + (query ? `?${query}` : "") + location.hash);
+  return LOGIN_ERRORS[code] ?? LOGIN_ERRORS.no_autorizado;
+}
+
+const LOGIN_URL = "/api/auth/login";
+
+/**
+ * Pantalla sin sesión. En la primera visita no se muestra: se va directo al formulario de Keycloak
+ * (con nuestro tema). Solo aparece para explicar algo: un error al entrar, una sesión que expiró o
+ * que el usuario cerró sesión (así "Salir" no lo regresa en automático al formulario).
+ */
+function Gate({ status, motivo }: { status: SessionStatus; motivo: SignedOutReason }) {
+  const [error] = useState(tomarErrorDeLogin);
+  const redirigir = status === "signed-out" && motivo === "inicial" && !error;
+
+  useEffect(() => {
+    if (redirigir) window.location.replace(LOGIN_URL);
+  }, [redirigir]);
+
+  if (status === "loading" || redirigir) {
+    return (
+      <main className="grid min-h-screen place-items-center px-4">
+        <p className="flex items-center gap-3 text-sm text-muted" role="status">
+          <Brand />
+          <span className="sr-only">{redirigir ? "Abriendo el inicio de sesión…" : "Comprobando sesión…"}</span>
+        </p>
+      </main>
+    );
+  }
+
+  const aviso =
+    error ??
+    (motivo === "expirada"
+      ? "Tu sesión expiró por seguridad. Vuelve a entrar para continuar."
+      : motivo === "cerrada"
+        ? "Cerraste sesión correctamente."
+        : undefined);
+
   return (
     <main className="grid min-h-screen place-items-center px-4">
       <div className="w-full max-w-sm rounded-2xl border border-line bg-surface p-8 shadow-[0_8px_24px_rgb(16_24_40/0.06)]">
         <Brand />
-        <h1 className="mt-8 text-xl font-semibold tracking-tight">Inicia sesión</h1>
 
-        {status === "loading" && <p className="mt-2 text-sm text-muted">Comprobando sesión…</p>}
-
-        {status === "signed-out" && (
+        {status === "error" ? (
           <>
-            <p className="mt-2 text-sm text-muted">Acceso para usuarios autorizados de la demostración.</p>
+            <h1 className="mt-8 text-xl font-semibold tracking-tight">Sin conexión con el servidor</h1>
+            <p role="alert" className="mt-2 text-sm text-bad">
+              No fue posible consultar o cerrar la sesión. Recarga la página para reintentar.
+            </p>
+          </>
+        ) : (
+          <>
+            <h1 className="mt-8 text-xl font-semibold tracking-tight">
+              {error ? "No pudimos iniciar tu sesión" : motivo === "cerrada" ? "Hasta pronto" : "Inicia sesión"}
+            </h1>
+            {aviso && (
+              <p
+                role={error ? "alert" : "status"}
+                className={`mt-3 flex gap-2 rounded-lg px-3 py-2.5 text-sm ${
+                  error ? "bg-bad-soft text-bad" : "bg-canvas text-muted"
+                }`}
+              >
+                {error && <IconWarning width={16} height={16} className="mt-0.5 shrink-0" />}
+                {aviso}
+              </p>
+            )}
             <a
-              href="/api/auth/login"
-              className="mt-6 inline-flex h-11 w-full items-center justify-center rounded-lg bg-accent text-sm font-medium text-white transition-opacity duration-200 hover:opacity-90"
+              href={LOGIN_URL}
+              className="mt-6 inline-flex h-11 w-full items-center justify-center rounded-lg bg-accent text-sm font-medium text-white transition-colors duration-200 hover:bg-[#095866]"
             >
-              Continuar con la cuenta de la organización
+              {error ? "Intentar de nuevo" : "Iniciar sesión"}
             </a>
           </>
-        )}
-
-        {status === "error" && (
-          <p role="alert" className="mt-2 text-sm text-bad">
-            No fue posible consultar o cerrar la sesión. Recarga la página para reintentar.
-          </p>
         )}
       </div>
     </main>
@@ -409,7 +475,7 @@ function Gate({ status }: { status: SessionStatus }) {
 }
 
 export default function App() {
-  const { user, status, logout } = useAuth();
+  const { user, status, motivo, logout } = useAuth();
   if (status === "ready" && user) return <Dashboard user={user} onLogout={() => void logout()} />;
-  return <Gate status={status} />;
+  return <Gate status={status} motivo={motivo} />;
 }

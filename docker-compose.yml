@@ -148,6 +148,7 @@ services:
       KC_HEALTH_ENABLED: "true"
     volumes:
       - ./identity/realm-demo.json:/opt/keycloak/data/import/realm-demo.json:ro,Z
+      - ./identity/themes/telematica:/opt/keycloak/themes/telematica:ro,Z
       - ./secrets/keycloak:/run/secrets/keycloak:ro,Z
     networks:
       - red_api_interna
