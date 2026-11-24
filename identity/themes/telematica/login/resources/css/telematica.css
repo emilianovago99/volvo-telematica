@@ -646,15 +646,6 @@
   z-index: 1;
 }
 
-.tc-hero__eyebrow {
-  display: none;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--tc-hero-muted);
-}
-
 .tc-hero__title {
   margin: 0;
   text-wrap: balance;
@@ -665,7 +656,7 @@
 }
 
 .tc-hero__lead,
-.tc-hero__chips {
+.tc-hero__puntos {
   display: none;
 }
 
@@ -699,16 +690,11 @@
     padding: 64px 56px 0;
   }
 
-  .tc-hero__eyebrow {
-    display: block;
-    margin: 0 0 12px;
-  }
-
+  /* Una sola línea: tamaño moderado que escala con el panel, sin ancho máximo que lo parta. */
   .tc-hero__title {
-    font-size: 44px;
-    line-height: 1.05;
-    letter-spacing: -0.025em;
-    max-width: 14ch;
+    font-size: clamp(30px, 2.6vw, 38px);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
   }
 
   .tc-hero__lead {
@@ -720,22 +706,45 @@
     color: var(--tc-hero-muted);
   }
 
-  .tc-hero__chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+  /* Puntos informativos: lista vertical con un ícono por tema (mismos íconos de línea que el dashboard)
+     sobre un fondo suave, sin borde ni sombra, para que no parezcan botones. */
+  .tc-hero__puntos {
+    display: grid;
+    gap: 12px;
     margin: 24px 0 0;
     padding: 0;
     list-style: none;
   }
 
-  .tc-hero__chips li {
-    padding: 6px 12px;
-    border: 1px solid rgb(255 255 255 / 0.22);
-    border-radius: 999px;
-    background: rgb(255 255 255 / 0.08);
-    font-size: 13px;
-    font-weight: 500;
+  .tc-hero__puntos li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 15px;
+    line-height: 1.4;
+    color: var(--tc-hero-muted);
+    cursor: default;
+  }
+
+  .tc-hero__puntos li::before {
+    content: "";
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: rgb(255 255 255 / 0.12) var(--tc-punto-icono) no-repeat center / 20px 20px;
+  }
+
+  .tc-hero__puntos li:nth-child(1) {
+    --tc-punto-icono: url("../img/icono-3d.svg");
+  }
+
+  .tc-hero__puntos li:nth-child(2) {
+    --tc-punto-icono: url("../img/icono-alerta.svg");
+  }
+
+  .tc-hero__puntos li:nth-child(3) {
+    --tc-punto-icono: url("../img/icono-seguro.svg");
   }
 
   .tc-hero__stage {

@@ -93,13 +93,14 @@
 <div class="tc-layout">
 <aside class="tc-hero">
   <div class="tc-hero__text">
-    <p class="tc-hero__eyebrow">${msg("tcHeroEyebrow")}</p>
     <p class="tc-hero__title">${msg("tcHeroTitle")}</p>
     <p class="tc-hero__lead">${msg("tcHeroLead")}</p>
-    <ul class="tc-hero__chips">
-      <li>${msg("tcHeroChip1")}</li>
-      <li>${msg("tcHeroChip2")}</li>
-      <li>${msg("tcHeroChip3")}</li>
+    <#-- Lista informativa (no interactiva): un ícono por tema + texto, sin borde, para que no parezcan
+         botones o filtros. Los íconos se asignan en orden desde telematica.css (3D, alerta, seguridad). -->
+    <ul class="tc-hero__puntos">
+      <li>${msg("tcHeroPunto1")}</li>
+      <li>${msg("tcHeroPunto2")}</li>
+      <li>${msg("tcHeroPunto3")}</li>
     </ul>
   </div>
   <div class="tc-hero__scene" aria-hidden="true">

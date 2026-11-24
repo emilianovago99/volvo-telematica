@@ -221,9 +221,17 @@ cd ~/Documents/volvo
 docker compose exec -T database psql -v ON_ERROR_STOP=1 -U volvo_admin -d volvo_telemetry \
   < database/migrations/001_flota_demo.sql     # da de alta VOLVO-9800-02/03 y guarda el modelo de cada unidad
 docker compose exec -T database psql -v ON_ERROR_STOP=1 -U volvo_admin -d volvo_telemetry \
+  < database/migrations/002_sensores_catalogo.sql  # columnas del catálogo completo de sensores (idempotente)
+docker compose exec -T database psql -v ON_ERROR_STOP=1 -U volvo_admin -d volvo_telemetry \
   < database/init/04_configuracion_dashboard.sql   # empresas compartidas y permisos de vista (idempotente)
+docker compose exec -T database psql -v ON_ERROR_STOP=1 -U volvo_admin -d volvo_telemetry \
+  < database/init/05_auditoria.sql                 # bitácora de auditoría (idempotente)
 docker compose up -d --build backend-api frontend-dashboard
 ```
+
+Síntomas de una BD sin actualizar: el dashboard muestra **"Sin conexión con el servidor"** porque `/api/auth/me`
+responde 503 "Auditoría no disponible" (falta `telematica.auditoria`), o el backend registra
+`No se pudo persistir la lectura … (UndefinedColumnError)` (faltan columnas de sensores).
 
 Alternativa (borra todos los datos): `docker compose down -v && make up`.
 
