@@ -43,7 +43,9 @@ def store(monkeypatch):
     async def permisos_cuenta(db, sujeto):
         return data["cuentas"].get(sujeto)
 
-    async def guardar_permisos_cuenta(db, sujeto, empresa_id, rol, widgets, exportar, usuario, editor, auditoria):
+    async def guardar_permisos_cuenta(
+        db, sujeto, empresa_id, rol, widgets, exportar, usuario, editor, auditoria
+    ):
         v = {
             "sujeto": sujeto, "empresa_id": empresa_id, "rol": rol, "widgets": widgets,
             "exportar": exportar, "actualizado_en": None, "actualizado_por": usuario,
@@ -210,7 +212,9 @@ def test_permisos_por_cuenta_respetan_empresa_y_limites_del_rol(client):
         "/api/permisos/cuentas/chofer/paneles", json=body, headers=ORIGIN
     ).status_code == 422
     assert as_(client, "tec").put(
-        "/api/permisos/cuentas/chofer/paneles", json={"widgets": ["alertas"], "exportar": True}, headers=ORIGIN
+        "/api/permisos/cuentas/chofer/paneles",
+        json={"widgets": ["alertas"], "exportar": True},
+        headers=ORIGIN,
     ).status_code == 422
     assert as_(client, "tec").get("/api/permisos/cuentas").status_code == 200
     assert as_(client, "chofer").get("/api/permisos/cuentas").status_code == 403

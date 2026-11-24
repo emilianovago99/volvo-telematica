@@ -46,37 +46,11 @@ def auth(tmp_path):
 
 def mock_identity_provider(auth, monkeypatch, groups, subject):
     """Inicia un login y simula a Keycloak devolviendo un id_token firmado con esos grupos."""
-from app.security.auth import AuthService, Principal, Session
-from app.ws.manager import ConnectionManager
-
-
-@pytest.fixture
-def auth(tmp_path):
-    assignments = tmp_path / "assignments.json"
-    assignments.write_text(json.dumps({"user-1": ["VOLVO-9800-01"]}), encoding="utf-8")
-    return AuthService(Settings(assignments_file=assignments))
-
-
-@pytest.mark.parametrize(
-    ("groups", "subject", "accepted"),
-    [
-        (["/tecnicos-volvo"], "user-1", True),
-        (["/responsables"], "user-1", True),
-        (["/choferes"], "user-1", True),
-        (["/choferes"], "unknown", False),
-        (["/choferes", "/responsables"], "user-1", False),
-        (["/otro"], "user-1", False),
-    ],
-)
-async def test_oidc_groups_and_assignments(auth, monkeypatch, groups, subject, accepted):
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     public_key = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private_key.public_key()))
     public_key["kid"] = "test-key"
     state, url = auth.begin_login()
     nonce = parse_qs(urlparse(url).query)["nonce"][0]
-    parameters = parse_qs(urlparse(url).query)
-    assert parameters["code_challenge_method"] == ["S256"]
-    nonce = parameters["nonce"][0]
     token = jwt.encode({
         "iss": auth.settings.oidc_issuer, "aud": auth.settings.oidc_client_id,
         "sub": subject, "iat": int(time.time()), "exp": int(time.time()) + 600,
@@ -142,7 +116,14 @@ async def test_login_errors_carry_fixed_codes(auth, monkeypatch, groups, subject
         ("", "", "/?error=sesion_vencida"),
     ],
 )
-def test_callback_redirects_with_error_code(auth, query, cookie, expected):
+def test_callback_redirects_with_error_code(auth, monkeypatch, query, cookie, expected):
+    # Toda petición se audita (sin auditoría el middleware responde 503): se simula el registro.
+    async def audit_insert(target, event):
+        pass
+
+    monkeypatch.setattr("app.api.audit_middleware.insert_audit", audit_insert)
+    monkeypatch.setattr("app.api.auth.insert_audit", audit_insert)
+    app.state.db = SimpleNamespace(writer=object())
     app.state.auth = auth
     client = TestClient(app, base_url="https://localhost")
     if cookie:
@@ -179,7 +160,6 @@ async def test_oidc_groups_and_assignments(auth, monkeypatch, groups, subject, b
         assert session is not None
         assert session.principal.buses == buses
         assert [e.id for e in session.principal.empresas] == empresas
-        assert session.principal.buses == {"VOLVO-9800-01"}
     else:
         with pytest.raises(ValueError):
             await auth.finish_login(state, "code")
@@ -241,9 +221,6 @@ def test_http_and_websocket_reject_unauthorized(auth, monkeypatch):
     app.state.auth = auth
     app.state.ws = ConnectionManager(auth)
     app.state.db = SimpleNamespace(writer=object())
-def test_http_and_websocket_reject_unauthorized(auth):
-    app.state.auth = auth
-    app.state.ws = ConnectionManager(auth)
     client = TestClient(app, base_url="https://localhost")
     assert client.get("/api/auth/me").status_code == 401
     assert client.post("/api/auth/logout", headers={"origin": "https://evil.example"}).status_code == 403
@@ -256,7 +233,6 @@ def test_http_and_websocket_reject_unauthorized(auth):
     me = client.get("/api/auth/me").json()
     assert me["role"] == "chofer"
     assert me["empresas"] == []
-    assert client.get("/api/auth/me").json()["role"] == "chofer"
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/ws/live", headers={"origin": "https://evil.example"}):
             pass

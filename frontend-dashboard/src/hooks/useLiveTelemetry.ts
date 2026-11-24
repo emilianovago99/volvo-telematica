@@ -12,16 +12,6 @@ const HISTORIAL_MIN = 30;
 /** Cada cuánto se vuelven a pedir los conteos y la bitácora de seguridad (técnico). */
 const REFRESCO_SEGURIDAD_MS = 30_000;
 
-function parseEnvelope(raw: unknown): LiveEnvelope | null {
-  if (typeof raw !== "string") return null;
-  try {
-    // TODO(frontend): validar forma del mensaje en tiempo de ejecución (no confiar ciegamente).
-    return JSON.parse(raw) as LiveEnvelope;
-  } catch {
-    return null;
-  }
-}
-
 export type ConnectionState = "conectando" | "en_linea" | "desconectado";
 
 const keyT = (t: TelemetryEvent) => `${t.bus_id}#${t.seq}`;
@@ -130,9 +120,6 @@ export function useLiveTelemetry(user?: User) {
           setSecurityEvents((p) => merge(p, [msg.data], keyS, (e) => e.ocurrido_en, true, MAX_EVENTS));
           setBlocked((n) => (n === undefined ? undefined : n + 1));
         }
-        if (msg.type === "telemetry") setTelemetry((p) => [...p, msg.data].slice(-MAX_HISTORY));
-        if (msg.type === "alert") setAlerts((p) => [msg.data, ...p].slice(0, MAX_HISTORY));
-        if (msg.type === "security_event") setSecurityEvents((p) => [msg.data, ...p].slice(0, MAX_HISTORY));
       };
       ws.onclose = () => {
         setState("desconectado");

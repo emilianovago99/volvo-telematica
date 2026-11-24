@@ -49,14 +49,6 @@ protect_main() {
   "enforce_admins": false,
   "required_pull_request_reviews": {
     "required_approving_review_count": 1,
-checks_json=$(printf '"%s",' "${REQUIRED_CHECKS[@]}"); checks_json="[${checks_json%,}]"
-protect() {  # protect <rama> <aprobaciones>
-  gh api -X PUT "repos/$REPO/branches/$1/protection" --silent --input - <<JSON
-{
-  "required_status_checks": { "strict": true, "contexts": $checks_json },
-  "enforce_admins": false,
-  "required_pull_request_reviews": {
-    "required_approving_review_count": $2,
     "dismiss_stale_reviews": true,
     "require_code_owner_reviews": false
   },
@@ -92,15 +84,6 @@ apply_protection() {  # apply_protection <rama> <función> <descripción>
 }
 apply_protection main    protect_main    "PR obligatorio + 1 aprobación; CI informativo (no bloquea); sin force-push ni borrado"
 apply_protection develop protect_develop "push directo permitido; CI informativo (no bloquea); sin force-push ni borrado"
-for b in main develop; do
-  if protect "$b" 1 2>/tmp/gh-protect.err; then
-    ok "$b: PR obligatorio + 1 aprobación + CI (${REQUIRED_CHECKS[*]}) + sin force-push ni borrado"
-  else
-    warn "$b: $(head -c 200 /tmp/gh-protect.err)"
-    grep -qi "upgrade\|pro" /tmp/gh-protect.err && \
-      warn "En cuentas Free, la protección de ramas en repos PRIVADOS requiere GitHub Pro (gratis con GitHub Student Developer Pack) o hacer el repo público."
-  fi
-done
 
 # ------------------------------------------------------------------ Etiquetas
 step "Etiquetas"
