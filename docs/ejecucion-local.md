@@ -83,8 +83,20 @@ comparten una contraseña aleatoria local; para consultarla ejecuta `sudo cat se
 sin compartirla ni incluirla en capturas. `chofer-otro` está asignado a `VOLVO-9800-02` y no debe recibir
 los mensajes del simulador `VOLVO-9800-01`.
 
-Los grupos y usuarios de demostración están en `identity/realm-demo.json` y las asignaciones por identificador
-de usuario en `backend-api/config/assignments.json`. Reinicia el backend tras cambiar asignaciones: las sesiones
+Qué ve cada rol:
+
+| Usuario | Rol | Alcance |
+|---|---|---|
+| `tecnico` | Técnico (Volvo) | Todas las empresas (Omnibus, Transportes del Norte) y la bitácora general de todas las unidades |
+| `responsable` | Responsable (Omnibus) | Las unidades de su empresa: `VOLVO-9800-01` y `VOLVO-9800-02` |
+| `chofer` | Chofer | Solo la unidad que opera: `VOLVO-9800-01` |
+| `chofer-otro` | Chofer | Solo la unidad que opera: `VOLVO-9800-02` |
+
+Los grupos y usuarios de demostración están en `identity/realm-demo.json`. Las empresas, sus unidades y el
+alcance por identificador de usuario están en `backend-api/config/assignments.json`: un responsable necesita
+`empresa`, un chofer `empresa` y `bus` (de esa empresa), y un técnico solo tiene que figurar en `usuarios`.
+Una unidad pertenece a una sola empresa. Para revisar la interfaz sin backend: `npm run dev` y abrir
+`/?demo`, `/?demo=responsable` o `/?demo=chofer`. Reinicia el backend tras cambiar asignaciones: las sesiones
 locales se perderán. Tras editar el archivo del realm, recrea Keycloak con
 `docker compose up -d --force-recreate keycloak`; esto borra el estado del Keycloak de demo y vuelve a importar
 los usuarios. Los cambios en grupos se reflejan en nuevas sesiones. No se ofrece interfaz de administración

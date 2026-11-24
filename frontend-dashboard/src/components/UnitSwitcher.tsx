@@ -33,7 +33,7 @@ export function UnitSwitcher({
             key={u.id}
             onClick={() => onSelect(u.id)}
             aria-pressed={active}
-            className={`w-56 shrink-0 rounded-xl border bg-surface p-4 text-left transition-colors duration-200 ${
+            className={`w-64 shrink-0 rounded-xl border bg-surface p-4 text-left transition-colors duration-200 ${
               active ? "border-accent ring-1 ring-accent" : "border-line hover:border-subtle"
             }`}
           >

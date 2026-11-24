@@ -13,29 +13,76 @@ from starlette.websockets import WebSocketDisconnect
 from app.config import Settings
 from app.contracts import LiveEnvelope, SecurityEvent, Sensores, TelemetryEvent
 from app.main import app
-from app.security.auth import AuthService, Principal, Session
+from app.security.auth import AuthService, Principal, Session, load_assignments
 from app.ws.manager import ConnectionManager
+
+
+ASSIGNMENTS = {
+    "empresas": {
+        "omnibus": {"nombre": "Omnibus", "buses": ["VOLVO-9800-01", "VOLVO-9800-02"]},
+        "norte": {"nombre": "Transportes del Norte", "buses": ["VOLVO-9800-03"]},
+    },
+    "usuarios": {
+        "tec": {},
+        "resp": {"empresa": "omnibus"},
+        "chofer": {"empresa": "omnibus", "bus": "VOLVO-9800-01"},
+    },
+}
+ALL = {"VOLVO-9800-01", "VOLVO-9800-02", "VOLVO-9800-03"}
+OMNIBUS = {"VOLVO-9800-01", "VOLVO-9800-02"}
+CHOFER = {"VOLVO-9800-01"}
+
+
+def write_assignments(tmp_path, data):
+    path = tmp_path / "assignments.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
 
 
 @pytest.fixture
 def auth(tmp_path):
-    assignments = tmp_path / "assignments.json"
-    assignments.write_text(json.dumps({"user-1": ["VOLVO-9800-01"]}), encoding="utf-8")
-    return AuthService(Settings(assignments_file=assignments))
+    return AuthService(Settings(assignments_file=write_assignments(tmp_path, ASSIGNMENTS)))
 
 
 @pytest.mark.parametrize(
-    ("groups", "subject", "accepted"),
+    "data",
     [
-        (["/tecnicos-volvo"], "user-1", True),
-        (["/responsables"], "user-1", True),
-        (["/choferes"], "user-1", True),
-        (["/choferes"], "unknown", False),
-        (["/choferes", "/responsables"], "user-1", False),
-        (["/otro"], "user-1", False),
+        {"user-1": ["VOLVO-9800-01"]},  # formato anterior
+        {**ASSIGNMENTS, "usuarios": {"x": {"empresa": "desconocida"}}},
+        {**ASSIGNMENTS, "usuarios": {"x": {"empresa": "norte", "bus": "VOLVO-9800-01"}}},
+        {**ASSIGNMENTS, "usuarios": {"x": {"rol": "tecnico"}}},
+        {
+            "empresas": {
+                "a": {"nombre": "A", "buses": ["VOLVO-9800-01"]},
+                "b": {"nombre": "B", "buses": ["VOLVO-9800-01"]},
+            },
+            "usuarios": {},
+        },
     ],
 )
-async def test_oidc_groups_and_assignments(auth, monkeypatch, groups, subject, accepted):
+def test_invalid_assignments_are_rejected(tmp_path, data):
+    with pytest.raises(ValueError):
+        load_assignments(write_assignments(tmp_path, data))
+
+
+@pytest.mark.parametrize(
+    ("groups", "subject", "buses", "empresas"),
+    [
+        (["/tecnicos-volvo"], "tec", ALL, ["omnibus", "norte"]),
+        (["/responsables"], "resp", OMNIBUS, ["omnibus"]),
+        (["/choferes"], "chofer", CHOFER, ["omnibus"]),
+        # El alcance lo decide el rol que llega en el token (grupo de Keycloak), no la entrada del archivo.
+        (["/tecnicos-volvo"], "resp", ALL, ["omnibus", "norte"]),
+        (["/responsables"], "chofer", OMNIBUS, ["omnibus"]),
+        (["/choferes"], "resp", None, None),  # chofer sin unidad asignada
+        (["/responsables"], "tec", None, None),  # responsable sin empresa
+        (["/choferes"], "unknown", None, None),
+        (["/choferes", "/responsables"], "chofer", None, None),
+        (["/otro"], "chofer", None, None),
+    ],
+)
+async def test_oidc_groups_and_assignments(auth, monkeypatch, groups, subject, buses, empresas):
+    accepted = buses is not None
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     public_key = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private_key.public_key()))
     public_key["kid"] = "test-key"
@@ -63,7 +110,8 @@ async def test_oidc_groups_and_assignments(auth, monkeypatch, groups, subject, a
         session_id = await auth.finish_login(state, "code")
         session = auth.session(session_id)
         assert session is not None
-        assert session.principal.buses == {"VOLVO-9800-01"}
+        assert session.principal.buses == buses
+        assert [e.id for e in session.principal.empresas] == empresas
     else:
         with pytest.raises(ValueError):
             await auth.finish_login(state, "code")
@@ -127,7 +175,9 @@ def test_http_and_websocket_reject_unauthorized(auth):
     auth.sessions["valid"] = Session(Principal("user-1", "demo", "chofer", frozenset({"VOLVO-9800-01"})),
                                      time.time() + 60)
     client.cookies.set("volvo_session", "valid")
-    assert client.get("/api/auth/me").json()["role"] == "chofer"
+    me = client.get("/api/auth/me").json()
+    assert me["role"] == "chofer"
+    assert me["empresas"] == []
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/ws/live", headers={"origin": "https://evil.example"}):
             pass

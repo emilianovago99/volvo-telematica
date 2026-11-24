@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import type { AlertEvent, SecurityEvent, TelemetryEvent } from "../types/telemetry";
 import type { ConnectionState } from "./useLiveTelemetry";
+import { DEMO_EMPRESAS } from "./useSession";
 
 // Datos simulados SOLO para desarrollo de UI sin backend: `npm run dev` y abrir /?demo
 // Misma forma de retorno que useLiveTelemetry.
 
-const BUSES = ["VOLVO-9800-01", "VOLVO-9800-02"]; // mismas unidades que backend-api/config/assignments.json
+const BUSES = DEMO_EMPRESAS.flatMap((e) => e.buses); // mismas unidades que backend-api/config/assignments.json
 const MAX = 300;
 const ATAQUES = ["firma_invalida", "replay_seq", "fuera_de_ventana", "replay_nonce"];
 

@@ -1,0 +1,35 @@
+{
+  "version_contrato": 1,
+  "modelo": "Ejemplo",
+  "version": "1.0.0",
+  "archivo": "ejemplo.glb",
+  "bytes": 8520,
+  "sha256": "1e9cb3a9f5ffd70a6090ef5bb0f539b905d2dad7ac1eaea81a670efe42934366",
+  "zonas": {
+    "ac_temp_c": {
+      "nodos": [
+        "HVAC_Roof_Unit"
+      ],
+      "efecto": "color",
+      "ancla": "Label_HVAC"
+    },
+    "wc_nivel_pct": {
+      "nodos": [
+        "Toilet_Tank"
+      ],
+      "efecto": "nivel"
+    },
+    "wc_puerta_abierta": {
+      "nodos": [
+        "Toilet_Door"
+      ],
+      "efecto": "resaltar"
+    },
+    "luz_interior_lux": {
+      "nodos": [
+        "Ceiling_Light_*"
+      ],
+      "efecto": "emisivo"
+    }
+  }
+}

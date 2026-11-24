@@ -3,10 +3,19 @@ import { useCallback, useEffect, useState } from "react";
 // Sesión del operador (Keycloak → backend /api/auth). Ver backend-api/app/api/auth.py.
 export type Role = "tecnico" | "responsable" | "chofer";
 
+/** Empresa operadora con las unidades que el usuario puede ver de ella. */
+export interface Empresa {
+  id: string;
+  nombre: string;
+  buses: string[];
+}
+
 export interface User {
   username: string;
   role: Role;
   buses: string[]; // unidades asignadas (backend-api/config/assignments.json)
+  /** tecnico: todas las empresas · responsable: la suya · chofer: la suya, solo con su unidad. */
+  empresas: Empresa[];
 }
 
 export const ROLE_NAMES: Record<Role, string> = {
@@ -71,8 +80,32 @@ export function useSession() {
   return { user, status, logout };
 }
 
-/** Sesión ficticia para el modo demo de desarrollo (sin backend ni Keycloak). */
-const DEMO_USER: User = { username: "demo", role: "tecnico", buses: ["VOLVO-9800-01", "VOLVO-9800-02"] };
+// ---------------------------------------------------------------- Modo demo
+/** Mismas empresas que backend-api/config/assignments.json. */
+export const DEMO_EMPRESAS: Empresa[] = [
+  { id: "omnibus", nombre: "Omnibus", buses: ["VOLVO-9800-01", "VOLVO-9800-02"] },
+  { id: "transportes-norte", nombre: "Transportes del Norte", buses: ["VOLVO-9800-03"] },
+];
+
+const demoUser = (username: string, role: Role, empresas: Empresa[]): User => ({
+  username,
+  role,
+  empresas,
+  buses: empresas.flatMap((e) => e.buses),
+});
+
+const DEMO_USERS: Record<Role, User> = {
+  tecnico: demoUser("tecnico", "tecnico", DEMO_EMPRESAS),
+  responsable: demoUser("responsable", "responsable", [DEMO_EMPRESAS[0]]),
+  chofer: demoUser("chofer", "chofer", [{ ...DEMO_EMPRESAS[0], buses: ["VOLVO-9800-01"] }]),
+};
+
+/**
+ * Sesión ficticia para el modo demo de desarrollo (sin backend ni Keycloak).
+ * El rol se elige con el parámetro: /?demo (técnico), /?demo=responsable, /?demo=chofer.
+ */
 export function useDemoSession() {
-  return { user: DEMO_USER as User | null, status: "ready" as SessionStatus, logout: async () => {} };
+  const param = new URLSearchParams(location.search).get("demo");
+  const user = DEMO_USERS[param && param in DEMO_USERS ? (param as Role) : "tecnico"];
+  return { user: user as User | null, status: "ready" as SessionStatus, logout: async () => {} };
 }
