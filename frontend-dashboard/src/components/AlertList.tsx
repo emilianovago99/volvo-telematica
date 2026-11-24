@@ -23,13 +23,17 @@ export function AlertList({ alerts, tecnico, now }: { alerts: AlertEvent[]; tecn
   if (alerts.length === 0) {
     return (
       <p className="flex items-center gap-2 py-6 text-sm text-muted">
-        <IconShield className="text-ok" /> Sin alertas para esta unidad en la sesión.
+        <IconShield className="text-ok" /> Sin alertas con estos filtros.
       </p>
     );
   }
   return (
-    <ul className="-my-1 divide-y divide-line">
-      {alerts.slice(0, 12).map((a) => (
+    <ul
+      className="-my-1 max-h-[26rem] divide-y divide-line overflow-y-auto overscroll-contain pr-1"
+      tabIndex={0}
+      aria-label={`${alerts.length} alertas de la unidad`}
+    >
+      {alerts.slice(0, 200).map((a) => (
         <li key={`${a.bus_id}-${a.seq}-${a.tipo}`} className="flex items-start gap-3 py-3">
           <span className="mt-0.5">
             <SeverityIcon severidad={a.severidad} />

@@ -50,7 +50,18 @@ export interface SecurityEvent {
   detalle: Record<string, unknown>;
 }
 
+/** Presentación compartida de una empresa (telematica.empresas_perfil). null = valor por defecto. */
+export interface EmpresaPerfil {
+  id: string;
+  nombre: string | null;
+  abrev: string | null;
+  color: string | null;
+  actualizado_en: string | null;
+  actualizado_por: string | null;
+}
+
 export type LiveEnvelope =
   | { type: "telemetry"; data: TelemetryEvent }
   | { type: "alert"; data: AlertEvent }
-  | { type: "security_event"; data: SecurityEvent };
+  | { type: "security_event"; data: SecurityEvent }
+  | { type: "empresa"; data: EmpresaPerfil };

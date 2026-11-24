@@ -61,5 +61,9 @@ CREATE TABLE telematica.eventos_seguridad (
 );
 CREATE INDEX eventos_seguridad_ts_idx ON telematica.eventos_seguridad (ocurrido_en DESC);
 
--- Semilla: autobús del prototipo
-INSERT INTO telematica.buses (bus_id, modelo) VALUES ('VOLVO-9800-01', 'Volvo 9800');
+-- Semilla: unidades de backend-api/config/assignments.json. `modelo` usa los identificadores del dashboard
+-- (frontend-dashboard/src/lib/flota.ts: 9800-4x2, 9800-6x2, 9800-dd).
+INSERT INTO telematica.buses (bus_id, modelo) VALUES
+    ('VOLVO-9800-01', '9800-4x2'),
+    ('VOLVO-9800-02', '9800-dd'),
+    ('VOLVO-9800-03', '9800-6x2');

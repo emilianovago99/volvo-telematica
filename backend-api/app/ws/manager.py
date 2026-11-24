@@ -43,8 +43,15 @@ class ConnectionManager:
                     logger.debug("Cliente desconectado antes de cerrar su sesión")
                 await self.disconnect(ws)
                 continue
-            # Security events may contain attacker-controlled identifiers and details.
-            if event.type == "security_event" or event.data.bus_id not in session.principal.buses:
+            # Los eventos de seguridad pueden traer identificadores y detalles controlados por un atacante:
+            # solo los ve el técnico (la UI los muestra como texto escapado, nunca como HTML).
+            if event.type == "security_event":
+                if session.principal.role != "tecnico":
+                    continue
+            elif event.type == "empresa":
+                if not any(e.id == event.data.id for e in session.principal.empresas):
+                    continue
+            elif event.data.bus_id not in session.principal.buses:
                 continue
             try:
                 await ws.send_text(text)

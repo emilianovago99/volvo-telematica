@@ -6,9 +6,13 @@ import ssl
 from datetime import UTC, datetime
 
 import aiomqtt
+import asyncpg
 
+from app.alerts.rules import AlertEngine
 from app.config import Settings
-from app.contracts import LiveEnvelope, TelemetryEvent
+from app.contracts import LiveEnvelope, SecurityEvent, TelemetryEvent, TelemetryMessage
+from app.db import repository
+from app.db.pool import Database
 from app.security.audit import build_event, log_event
 from app.security.pipeline import MessageRejected, validate_message
 from app.security.replay import ReplayGuard
@@ -24,19 +28,57 @@ def build_tls_context(s: Settings) -> ssl.SSLContext:
     return ctx  # check_hostname=True: el certificado del broker debe tener SAN DNS:mqtt-broker
 
 
+async def _report(event: SecurityEvent, ws: ConnectionManager, db: Database | None) -> None:
+    """Bitácora de seguridad: log estructurado + BD (append-only) + técnicos conectados."""
+    log_event(event)
+    if db is not None:
+        try:
+            await repository.insert_security_event(db, event)
+        except (OSError, asyncpg.PostgresError) as exc:
+            logger.error("No se pudo persistir el evento de seguridad (%s)", type(exc).__name__)
+    await ws.broadcast(LiveEnvelope(type="security_event", data=event))
+
+
+async def _persist(msg: TelemetryMessage, topic: str, db: Database | None) -> MessageRejected | None:
+    """Guarda la lectura. Devuelve un rechazo si la BD la descarta por motivos de seguridad."""
+    if db is None:
+        return None
+    try:
+        await repository.insert_telemetry(db, msg)
+    except asyncpg.UniqueViolationError:
+        # Última línea de defensa anti-replay: el estado en memoria no lo detectó (p. ej. tras un reinicio).
+        return MessageRejected("replay_seq", msg.bus_id, {"seq": msg.seq, "origen": "bd"})
+    except asyncpg.ForeignKeyViolationError:
+        # La unidad tiene clave HMAC pero no está dada de alta en telematica.buses.
+        return MessageRejected("bus_no_registrado", msg.bus_id)
+    return None
+
+
 async def handle_message(
-    topic: str, raw: bytes, s: Settings, guard: ReplayGuard, ws: ConnectionManager, db=None
+    topic: str,
+    raw: bytes,
+    s: Settings,
+    guard: ReplayGuard,
+    ws: ConnectionManager,
+    db: Database | None = None,
+    alerts: AlertEngine | None = None,
 ) -> None:
     try:
         msg = validate_message(topic, raw, s.device_keys, guard, s.max_payload_bytes)
     except MessageRejected as exc:
-        event = build_event(exc, topic)
-        log_event(event)
-        # TODO(backend): await repository.insert_security_event(db, event)
-        await ws.broadcast(LiveEnvelope(type="security_event", data=event))
+        await _report(build_event(exc, topic), ws, db)
         return
 
-    # TODO(backend): await repository.insert_telemetry(db, msg)  -> solo después de persistir se hace commit
+    try:
+        rejected = await _persist(msg, topic, db)
+    except (OSError, asyncpg.PostgresError) as exc:
+        # BD caída: no se avanza el anti-replay ni se difunde algo que no quedó registrado.
+        logger.error("No se pudo persistir la lectura %s#%d (%s)", msg.bus_id, msg.seq, type(exc).__name__)
+        return
+    if rejected is not None:
+        await _report(build_event(rejected, topic), ws, db)
+        return
+
     guard.commit(msg.bus_id, msg.seq, msg.nonce)
     await ws.broadcast(
         LiveEnvelope(
@@ -47,10 +89,25 @@ async def handle_message(
             ),
         )
     )
-    # TODO(backend): alerts.rules.evaluate(msg) -> insert_alert + broadcast(type="alert")
+
+    if alerts is None:
+        return
+    for alert in alerts.evaluate(msg):
+        if db is not None:
+            try:
+                await repository.insert_alert(db, alert)
+            except (OSError, asyncpg.PostgresError) as exc:
+                logger.error("No se pudo persistir la alerta %s (%s)", alert.tipo, type(exc).__name__)
+        await ws.broadcast(LiveEnvelope(type="alert", data=alert))
 
 
-async def run_consumer(s: Settings, guard: ReplayGuard, ws: ConnectionManager, db=None) -> None:
+async def run_consumer(
+    s: Settings,
+    guard: ReplayGuard,
+    ws: ConnectionManager,
+    db: Database | None = None,
+    alerts: AlertEngine | None = None,
+) -> None:
     tls = build_tls_context(s)
     backoff = 1
     while True:
@@ -63,7 +120,7 @@ async def run_consumer(s: Settings, guard: ReplayGuard, ws: ConnectionManager, d
                 backoff = 1
                 async for message in client.messages:
                     payload = message.payload if isinstance(message.payload, bytes) else b""
-                    await handle_message(message.topic.value, payload, s, guard, ws, db)
+                    await handle_message(message.topic.value, payload, s, guard, ws, db, alerts)
         except aiomqtt.MqttError as exc:
             logger.warning("Conexión MQTT perdida (%s); reintento en %ss", exc, backoff)
             await asyncio.sleep(backoff)

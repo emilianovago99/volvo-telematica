@@ -8,9 +8,12 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
+from app.alerts.rules import AlertEngine
 from app.api.auth import router as auth_router
 from app.api.routes import router
 from app.config import get_settings
+from app.db import repository
+from app.db.pool import Database
 from app.mqtt.consumer import run_consumer
 from app.security.auth import AuthService
 from app.security.replay import ReplayGuard
@@ -25,12 +28,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.auth = AuthService(settings)
     app.state.ws = ConnectionManager(app.state.auth)
     app.state.replay_guard = ReplayGuard(max_skew_s=settings.max_clock_skew_s)
-    app.state.db = None
-    # TODO(backend): app.state.db = await Database.connect(settings)
-    # TODO(backend): sembrar replay_guard con repository.load_last_seq_per_bus(app.state.db)
+    app.state.alerts = AlertEngine()
+    app.state.db = await Database.connect(settings)
+
+    # Anti-replay tras reinicio: sin esto, un mensaje capturado antes del reinicio volvería a aceptarse.
+    last_seq = await repository.load_last_seq_per_bus(app.state.db)
+    for bus_id, seq in last_seq.items():
+        app.state.replay_guard.seed(bus_id, seq)
+    logging.getLogger(__name__).info("Anti-replay sembrado para %d unidades", len(last_seq))
 
     consumer = asyncio.create_task(
-        run_consumer(settings, app.state.replay_guard, app.state.ws, app.state.db), name="mqtt-consumer"
+        run_consumer(settings, app.state.replay_guard, app.state.ws, app.state.db, app.state.alerts),
+        name="mqtt-consumer",
     )
     try:
         yield

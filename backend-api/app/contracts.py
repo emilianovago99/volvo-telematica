@@ -109,6 +109,47 @@ class SecurityEvent(BaseModel):
     detalle: dict[str, Any] = Field(default_factory=dict)
 
 
+# ---------------------------------------------------------------- Presentación de empresas
+
+COLORES_EMPRESA = ("azul", "naranja", "aqua", "amarillo", "magenta", "violeta")
+ColorEmpresa = Literal["azul", "naranja", "aqua", "amarillo", "magenta", "violeta"]
+
+
+class EmpresaPerfil(BaseModel):
+    """Nombre visible, abreviatura y color compartidos (telematica.empresas_perfil). None = por defecto."""
+
+    id: str
+    nombre: str | None = None
+    abrev: str | None = None
+    color: ColorEmpresa | None = None
+    actualizado_en: datetime | None = None
+    actualizado_por: str | None = None
+
+
+class EmpresaPerfilCambio(BaseModel):
+    """Cuerpo de PATCH /api/empresas/{id}.
+
+    Un campo en null vuelve a su valor por defecto; omitido = sin cambio.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    nombre: Annotated[str, Field(min_length=1, max_length=40, pattern=r"^[^\x00-\x1f\x7f]+$")] | None = None
+    abrev: Annotated[str, Field(pattern=r"^[A-Z0-9]{1,4}$")] | None = None
+    color: ColorEmpresa | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalizar(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            data = dict(data)
+            if isinstance(data.get("nombre"), str):
+                data["nombre"] = " ".join(data["nombre"].split()) or None
+            if isinstance(data.get("abrev"), str):
+                data["abrev"] = data["abrev"].strip().upper() or None
+        return data
+
+
 class LiveEnvelope(BaseModel):
-    type: Literal["telemetry", "alert", "security_event"]
-    data: TelemetryEvent | AlertEvent | SecurityEvent
+    type: Literal["telemetry", "alert", "security_event", "empresa"]
+    data: TelemetryEvent | AlertEvent | SecurityEvent | EmpresaPerfil

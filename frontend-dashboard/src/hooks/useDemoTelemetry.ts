@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { PROTOTIPO, SENSORS, type SensorKey } from "../lib/sensors";
-import type { AlertEvent, SecurityEvent, Sensores, TelemetryEvent } from "../types/telemetry";
+import type { AlertEvent, EmpresaPerfil, SecurityEvent, Sensores, TelemetryEvent } from "../types/telemetry";
 import type { ConnectionState } from "./useLiveTelemetry";
-import { DEMO_EMPRESAS } from "./useSession";
+import { DEMO_EMPRESAS, type User } from "./useSession";
 
 // Datos simulados SOLO para desarrollo de UI sin backend: `npm run dev` y abrir /?demo
 // Misma forma de retorno que useLiveTelemetry.
@@ -51,7 +51,8 @@ interface Estado {
   salida: boolean;
 }
 
-export function useDemoTelemetry() {
+// Misma firma que useLiveTelemetry (el usuario no se usa: la flota demo es fija).
+export function useDemoTelemetry(_user?: User) {
   const [telemetry, setTelemetry] = useState<TelemetryEvent[]>([]);
   const [alerts, setAlerts] = useState<AlertEvent[]>([]);
   const [securityEvents, setSecurityEvents] = useState<SecurityEvent[]>([]);
@@ -159,5 +160,15 @@ export function useDemoTelemetry() {
   }, []);
 
   const state: ConnectionState = "en_linea";
-  return { state, telemetry, alerts, securityEvents, accepted, latest: telemetry.at(-1) };
+  // Sin BD en modo demo: los bloqueados son los de la sesión y el modelo sale de lib/flota.ts.
+  const blocked: number | undefined = undefined;
+  const modelos: Record<string, string | null> = {};
+  // Sin backend: la presentación de empresas se guarda en el navegador (lib/empresas.ts, modo local).
+  const perfiles: Record<string, EmpresaPerfil> = {};
+  return {
+    state, telemetry, alerts, securityEvents, accepted, blocked, modelos, latest: telemetry.at(-1),
+    perfiles,
+    setPerfil: (_p: EmpresaPerfil) => {},
+    remoto: false as boolean,
+  };
 }

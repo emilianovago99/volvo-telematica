@@ -2,9 +2,9 @@
 
 Levanta los servicios en tu máquina y simula un autobús sin hardware.
 
-> Estado actual del esqueleto: los datos fluyen **bus → broker → backend → dashboard en vivo** y los ataques
-> se registran en el backend. La persistencia en PostgreSQL, las alertas y las gráficas aún son `TODO`
-> (ver issues del milestone M1/M2).
+> Estado actual: los datos fluyen **bus → broker → backend → PostgreSQL → dashboard en vivo**. Las lecturas,
+> las alertas de carrocería y los mensajes rechazados (bitácora de ciberseguridad) se guardan en la BD; el
+> anti-replay se siembra desde la BD al arrancar, así que un reinicio del backend no reabre la puerta a replays.
 
 ## 0. Requisitos (una sola vez)
 
@@ -102,6 +102,27 @@ locales se perderán. Tras editar el archivo del realm, recrea Keycloak con
 los usuarios. Los cambios en grupos se reflejan en nuevas sesiones. No se ofrece interfaz de administración
 en esta demo.
 
+**Paneles personalizables.** Debajo del detalle de la unidad y en el resumen de flota, **Personalizar** permite
+arrastrar los paneles para reordenarlos, cambiar su ancho (1/3, 1/2, 2/3, completo), ocultarlos o volver a
+agregarlos y restablecer el diseño. Cada panel guarda su configuración (sensor y periodo del histórico, filtros
+de alertas…). En la unidad, *Diseño propio para …* hace que esa unidad tenga un diseño distinto del común.
+Se guarda por usuario en el navegador. Los indicadores y la gráfica *Alertas por tipo* filtran la bitácora al
+hacer clic; el ranking y la matriz de sensores abren la unidad.
+
+**Empresas.** El técnico cambia, **para todos los usuarios**, el nombre visible, la abreviatura y el color de
+identificación de una empresa (✎ en la tarjeta o junto al nombre de la empresa abierta). El cambio llega en vivo a
+quien la esté viendo y queda en `telematica.empresas_perfil_historial` (quién, cuándo, antes y después). El nombre
+oficial sigue siendo el de `backend-api/config/assignments.json`. Con ☆ cada usuario fija empresas al inicio (eso
+sí es personal). El color aparece en la bitácora, el ranking, la matriz, las notificaciones y en *Alertas en el
+tiempo → Agrupar por empresa*.
+
+**Permisos de vista** (clic en tu nombre, arriba a la derecha → *Permisos de vista*). El técnico decide, por empresa, qué paneles ve el
+responsable y el chofer y si pueden exportar CSV; el responsable decide qué ve el chofer de su empresa. Cada usuario
+acomoda su panel dentro de lo que le otorgaron, y los cambios le llegan en ≤ 15 s sin recargar. El gemelo 3D y las
+lecturas de sensores siempre son visibles. Valores por defecto y catálogo: `backend-api/app/security/permisos.py`;
+cambios auditados en `telematica.permisos_vista_historial`. El backend bloquea el histórico (`/api/buses/{id}/resumen`)
+a quien no tenga Histórico, Estadísticas ni Conectividad.
+
 Deberías ver **En línea** en la barra superior y la tarjeta del vehículo actualizándose para una unidad autorizada.
 La sesión local dura como máximo 15 minutos. Cerrar sesión elimina la sesión de la aplicación; no cierra la
 sesión SSO de Keycloak, pero el siguiente acceso vuelve a pedir credenciales.
@@ -112,6 +133,36 @@ Keycloak recibe la contraseña de demo mediante una variable interna del proceso
 esto no es un mecanismo apropiado para producción.
 
 ## 5. Probar los controles de seguridad
+
+### Con el script de ataques de ejemplo (recomendado para la demo)
+
+Con el simulador corriendo, en otra terminal:
+
+```bash
+cd ~/Documents/volvo/edge-device && . .venv/bin/activate
+export EDGE_CRED_DIR=../secrets/devices/VOLVO-9800-01 EDGE_STATE_DIR=./state EDGE_BROKER_HOST=localhost
+python tools/ataques_demo.py --lista                      # qué hace cada ataque
+python tools/ataques_demo.py                              # todos, uno tras otro
+python tools/ataques_demo.py --solo replay_seq topico_no_coincide
+python tools/ataques_demo.py --rafaga 40                  # 40 firmas falsas (llena la bitácora)
+```
+
+| Ataque | Qué simula | Código en la bitácora |
+|---|---|---|
+| `firma_invalida` | Mensaje alterado por alguien sin la clave HMAC del bus | `firma_invalida` |
+| `replay_seq` | Reenvío de un mensaje legítimo con una secuencia ya usada | `replay_seq` |
+| `fuera_de_ventana` | Mensaje capturado y reenviado 10 min después | `fuera_de_ventana` |
+| `esquema_invalido` | Lectura imposible (A/C a 500 °C) | `esquema_invalido` |
+| `inyeccion_campo` | Campo extra `"comando"` que intenta dar órdenes al bus | `esquema_invalido` |
+| `payload_malformado` | Basura / intento de inyección SQL en lugar de JSON | `payload_malformado` |
+| `topico_no_coincide` | El bus 01 dice ser el bus 02 (suplantación) | `topico_no_coincide` |
+| `acl_otro_bus` | Publicar en el tópico de otro bus | lo descarta el broker (no llega al backend) |
+| `sin_certificado` | Conexión sin certificado de cliente | rechazo en el handshake TLS |
+
+Los rechazos aparecen al instante en *técnico → Empresas → Ciberseguridad*. Ningún mensaje del script se acepta,
+así que no altera la secuencia del simulador. `tools/` no forma parte del paquete que se instala en el autobús.
+
+### Manualmente con `mosquitto_pub`
 
 ```bash
 cd ~/Documents/volvo
@@ -146,7 +197,44 @@ make test lint
 cd frontend-dashboard && npm install && npm run dev   # http://localhost:5173 (proxy a :8000)
 ```
 
-## 7. Apagar
+## 7. Actualizar una instalación existente
+
+Los scripts de `database/init/` solo se ejecutan cuando el volumen de la BD está vacío. Si ya tenías la
+demo levantada, aplica las migraciones y reconstruye:
+
+```bash
+cd ~/Documents/volvo
+docker compose exec -T database psql -v ON_ERROR_STOP=1 -U volvo_admin -d volvo_telemetry \
+  < database/migrations/001_flota_demo.sql     # da de alta VOLVO-9800-02/03 y guarda el modelo de cada unidad
+docker compose exec -T database psql -v ON_ERROR_STOP=1 -U volvo_admin -d volvo_telemetry \
+  < database/init/04_configuracion_dashboard.sql   # empresas compartidas y permisos de vista (idempotente)
+docker compose up -d --build backend-api frontend-dashboard
+```
+
+Alternativa (borra todos los datos): `docker compose down -v && make up`.
+
+Comprobar la persistencia y el anti-replay tras reinicio:
+
+```bash
+docker compose restart backend-api
+docker compose logs backend-api | grep "Anti-replay sembrado"     # "... para 1 unidades"
+docker compose exec -T database psql -U volvo_admin -d volvo_telemetry \
+  -c "SELECT bus_id, count(*), max(seq) FROM telematica.telemetria GROUP BY bus_id;"
+```
+
+Alertas: con el simulador corriendo se disparan al **entrar** en la condición (no en cada lectura) y se
+re-arman cuando el valor vuelve a la normalidad. Reglas y umbrales en `backend-api/app/alerts/rules.py`.
+
+API (requiere sesión; mismo alcance por rol que `/ws/live`):
+
+| Endpoint | Uso |
+|---|---|
+| `GET /api/buses` | Unidades visibles con modelo y última recepción |
+| `GET /api/buses/{bus_id}/telemetry?desde=&hasta=&limite=` | Tendencias (por defecto 30 min, máx. 24 h) |
+| `GET /api/alerts?bus_id=&horas=` | Alertas recientes (por defecto 24 h) |
+| `GET /api/security-events?horas=` | Bitácora de ciberseguridad y conteos (solo técnico) |
+
+## 8. Apagar
 
 ```bash
 make down                    # conserva datos

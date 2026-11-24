@@ -1,7 +1,7 @@
 // Configuración visual de la flota: modelo de cada autobús y librea de cada empresa.
 //
-// TODO(backend): el modelo ya existe en la BD (telematica.buses.modelo); cuando /api/auth/me o un endpoint
-// de flota lo devuelva, MODELO_POR_BUS debe venir del backend. Mientras, vive aquí.
+// El modelo de cada unidad viene de la BD (telematica.buses.modelo, vía GET /api/buses). MODELO_POR_BUS
+// solo cubre el modo demo y las unidades que aún no están registradas o tienen un modelo desconocido.
 
 // ---------------------------------------------------------------- Modelos (ficha "Autobuses integrales foráneos")
 export type ModeloId = "9800-4x2" | "9800-6x2" | "9800-dd";
@@ -31,8 +31,11 @@ const MODELO_POR_BUS: Record<string, ModeloId> = {
   "VOLVO-9800-06": "9800-6x2",
 };
 
-export const modeloDe = (busId: string | undefined): Modelo =>
-  MODELOS[(busId && MODELO_POR_BUS[busId]) || "9800-4x2"];
+const esModeloId = (v: string | null | undefined): v is ModeloId => !!v && v in MODELOS;
+
+/** `desdeBackend` = telematica.buses.modelo; se usa si es un modelo conocido. */
+export const modeloDe = (busId: string | undefined, desdeBackend?: string | null): Modelo =>
+  MODELOS[esModeloId(desdeBackend) ? desdeBackend : (busId && MODELO_POR_BUS[busId]) || "9800-4x2"];
 
 /** "Volvo 9800 DD · 6x2 · 15.0 m · 2 pisos" */
 export const describirModelo = (m: Modelo) =>

@@ -29,6 +29,7 @@ const SECURITY_LABEL: Record<string, string> = {
   payload_malformado: "Payload malformado",
   topico_no_coincide: "Tópico no coincide con el bus",
   bus_desconocido: "Bus desconocido",
+  bus_no_registrado: "Bus no registrado en la flota",
 };
 
 export const securityLabel = (tipo: string) => SECURITY_LABEL[tipo] ?? tipo;

@@ -1,19 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertList } from "./components/AlertList";
-import { EmpresaSwitcher, type EmpresaItem } from "./components/EmpresaSwitcher";
-import { FleetLog } from "./components/FleetLog";
-import { Count, Section } from "./components/Section";
-import { SecurityLog } from "./components/SecurityLog";
+import { EmpresaEditor, EmpresaSwitcher, EmpresaTag, type EmpresaItem } from "./components/EmpresaSwitcher";
+import { PermisosDialog } from "./components/PermisosDialog";
+import { horasDe, renderFlota, renderUnidad } from "./components/dashboard/paneles";
+import { WidgetGrid } from "./components/dashboard/WidgetGrid";
+import { AlertToasts } from "./components/Notifications";
 import { SensorCards } from "./components/SensorCards";
 import { Brand, TopBar } from "./components/TopBar";
-import { TrendChart } from "./components/TrendChart";
 import { TwinCard } from "./components/TwinCard";
 import { UnitSwitcher, type UnitItem } from "./components/UnitSwitcher";
 import { IconWarning } from "./components/icons";
 import { useDemoTelemetry } from "./hooks/useDemoTelemetry";
+import { useLayout } from "./hooks/useLayout";
+import { useResumen, type Horas } from "./hooks/useResumen";
 import { useLiveTelemetry } from "./hooks/useLiveTelemetry";
 import { useNow } from "./hooks/useNow";
 import { useDemoSession, useSession, type Empresa, type SessionStatus, type User } from "./hooks/useSession";
+import { useEmpresas } from "./lib/empresas";
 import { libreaDe, modeloDe } from "./lib/flota";
 import { formatHora, formatRelativo } from "./lib/format";
 import { SENSORS, estadoSensor, estadoZona, puertaAbiertaSegundos, sensoresPresentes } from "./lib/sensors";
@@ -49,7 +51,7 @@ function hayAtencion(history: TelemetryEvent[]): boolean {
 const empresaEnUrl = () => new URLSearchParams(location.hash.slice(1)).get("empresa") ?? undefined;
 
 function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
-  const { state, telemetry, alerts, securityEvents, accepted } = useTelemetry();
+  const { state, telemetry, alerts, securityEvents, accepted, blocked, modelos, perfiles, setPerfil, remoto } = useTelemetry(user);
   const now = useNow();
   const [empresaSel, setEmpresaSel] = useState(empresaEnUrl);
   const [busSel, setBusSel] = useState<string>();
@@ -68,7 +70,16 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   }, []);
 
   // Backend anterior sin empresas: se agrupan todas las unidades asignadas en una sola.
-  const empresas: Empresa[] = user.empresas?.length ? user.empresas : [{ id: "", nombre: "", buses: user.buses }];
+  const empresasBase: Empresa[] = user.empresas?.length ? user.empresas : [{ id: "", nombre: "", buses: user.buses }];
+  // Nombre visible, abreviatura y color de cada empresa (preferencia del usuario; lib/empresas.ts).
+  const empresasApi = useEmpresas(user.username, empresasBase, {
+    // Presentación compartida: solo técnicos la editan (el backend lo verifica). En demo, local.
+    puedeEditar: !remoto || user.role === "tecnico",
+    remoto: remoto ? { perfiles, aplicar: setPerfil } : undefined,
+  });
+  const empresas = empresasApi.empresas;
+  const [editandoEmpresa, setEditandoEmpresa] = useState(false);
+  const [permisosAbierto, setPermisosAbierto] = useState(false);
   const empresaDe = (busId: string) => empresas.find((e) => e.buses.includes(busId));
 
   // Historial por unidad (ventana de tendencias).
@@ -94,10 +105,10 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
       ultima: last?.timestamp,
       sensores: sensoresPresentes(last?.sensores).length,
       modelo: (() => {
-        const m = modeloDe(id);
+        const m = modeloDe(id, modelos[id]);
         return `${m.nombre.replace("Volvo ", "")} ${m.traccion} · ${m.pisos === 1 ? "1 piso" : "2 pisos"}`;
       })(),
-      alertas: alerts.filter((a) => a.bus_id === id).length,
+      alertas: alerts.filter((a) => a.bus_id === id && Date.parse(a.creada_en) >= now - 86_400_000).length,
     };
   };
 
@@ -137,6 +148,23 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   const s = latest?.sensores;
   const puertaSeg = puertaAbiertaSegundos(history);
   const busAlerts = alerts.filter((a) => a.bus_id === busId);
+
+  // ---- Paneles personalizables (lib/layout.ts)
+  // Solo los paneles otorgados (permisos de vista); dentro de eso, cada usuario personaliza el suyo.
+  const otorgados = user.permisos?.widgets;
+  const puedeExportar = user.permisos?.exportar ?? true;
+  const panelFlota = useLayout(user.username, user.role, "flota", undefined, otorgados);
+  const panelUnidad = useLayout(user.username, user.role, "unidad", busId, otorgados);
+  // Resúmenes históricos que piden los widgets visibles de la unidad (uno por periodo distinto).
+  const visible = (id: string) => panelUnidad.items.find((i) => i.id === id && i.visible);
+  const horasPedidas = [...new Set(
+    (["historico", "estadisticas", "cobertura"] as const).filter((id) => visible(id)).map((id) => horasDe(visible(id))),
+  )];
+  const local = useMemo(() => (DEMO && busId ? telemetry.filter((t) => t.bus_id === busId) : undefined), [telemetry, busId]);
+  const r1 = useResumen(horasPedidas[0] ? busId : undefined, horasPedidas[0] ?? 24, local);
+  const r2 = useResumen(horasPedidas[1] ? busId : undefined, horasPedidas[1] ?? 24, local);
+  const r3 = useResumen(horasPedidas[2] ? busId : undefined, horasPedidas[2] ?? 24, local);
+  const resumenPor = (h: Horas) => [r1, r2, r3][horasPedidas.indexOf(h)] ?? { data: null, cargando: true };
   const stale = units.find((u) => u.id === busId)?.stale ?? false;
   // Un único aviso para lectores de pantalla con la alerta más reciente (no un live region por fila).
   const ultimaAlerta = alerts[0];
@@ -155,6 +183,10 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   };
 
   const nombreEmpresa = actual?.empresa.nombre;
+  // Alcance del resumen de flota.
+  const fleetUnits = enEmpresas ? flota.flatMap((f) => f.units) : units;
+  const fleetIds = new Set(fleetUnits.map((u) => u.id));
+  const fleetAlerts = alerts.filter((a) => fleetIds.has(a.bus_id));
   const nUnidades = `${units.length} ${units.length === 1 ? "unidad" : "unidades"}`;
   const titulo = chofer ? "Mi unidad" : enEmpresas ? "Empresas" : tecnico ? nombreEmpresa : "Unidades";
   const subtitulo = chofer
@@ -186,10 +218,21 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
         user={user}
         onLogout={onLogout}
         state={state}
-        alertCount={alerts.length}
+        alerts={alerts}
+        onOpenAlert={abrirUnidad}
+        empresaDe={empresaDe}
+        onPermisos={remoto && user.otorga?.length ? () => setPermisosAbierto(true) : undefined}
         lastUpdate={telemetry.at(-1)?.received_at}
         now={now}
       />
+
+      <AlertToasts alerts={alerts} onOpen={abrirUnidad} empresaDe={empresaDe} />
+      {permisosAbierto && (
+        <PermisosDialog
+          onClose={() => setPermisosAbierto(false)}
+          nombreEmpresa={(id) => empresas.find((e) => e.id === id)?.nombre ?? id}
+        />
+      )}
 
       <main id="contenido" tabIndex={-1} className="mx-auto max-w-7xl space-y-6 px-4 py-6 outline-none sm:px-6 sm:py-8">
         <div className="space-y-4">
@@ -204,15 +247,31 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
             </nav>
           )}
           <div>
-            <h1 ref={tituloRef} tabIndex={-1} className="text-2xl font-semibold tracking-tight text-ink outline-none">
-              {titulo}
-            </h1>
+            <div className="flex items-center gap-2.5">
+              {tecnico && actual && <EmpresaTag empresa={actual.empresa} />}
+              <h1 ref={tituloRef} tabIndex={-1} className="text-2xl font-semibold tracking-tight text-ink outline-none">
+                {titulo}
+              </h1>
+              {empresasApi.puedeEditar && !chofer && actual?.empresa.id && (
+                <button
+                  onClick={() => setEditandoEmpresa(true)}
+                  aria-label={`Personalizar ${actual.empresa.nombre}`}
+                  title="Nombre visible y color de la empresa"
+                  className="grid size-8 place-items-center rounded-md text-subtle transition-colors hover:bg-chrome hover:text-ink"
+                >
+                  ✎
+                </button>
+              )}
+            </div>
+            {editandoEmpresa && actual && (
+              <EmpresaEditor empresa={actual.empresa} api={empresasApi} onClose={() => setEditandoEmpresa(false)} />
+            )}
             <p className="tabular text-sm text-muted">
               {subtitulo ? `${subtitulo} · ` : ""}Estado en vivo de los sistemas de carrocería.
             </p>
           </div>
 
-          {enEmpresas && <EmpresaSwitcher empresas={resumen} onSelect={(id) => irA(id)} />}
+          {enEmpresas && <EmpresaSwitcher empresas={empresas} resumen={resumen} api={empresasApi} onSelect={(id) => irA(id)} />}
 
           {/* El chofer solo opera una unidad: no hay nada que elegir. */}
           {!chofer && !enEmpresas && <UnitSwitcher units={units} selected={busId} onSelect={setBusSel} now={now} />}
@@ -227,7 +286,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
                   busId={busId}
                   sensores={s}
                   estados={estados}
-                  modelo={modeloDe(busId)}
+                  modelo={modeloDe(busId, modelos[busId])}
                   librea={libreaDe(empresaDe(busId)?.id)}
                 />
               </div>
@@ -257,46 +316,61 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
               </div>
             </div>
 
-            <div className={`grid gap-6 ${!chofer ? "lg:grid-cols-5" : ""}`}>
-              <Section
-                title="Alertas"
-                meta={busAlerts.length > 0 && <Count n={busAlerts.length} label="alertas" />}
-                className={!chofer ? "lg:col-span-2" : ""}
-              >
-                <AlertList alerts={busAlerts} tecnico={tecnico} now={now} />
-              </Section>
-
-              {!chofer && (
-                <Section title="Tendencias" meta={<span className="text-xs text-muted">últimos 30 min</span>} className="lg:col-span-3">
-                  <TrendChart history={history} />
-                </Section>
-              )}
-            </div>
+            <WidgetGrid
+              layout={panelUnidad}
+              unidad={busId}
+              titulo={<h2 className="text-[15px] font-semibold text-ink">Detalle de {busId}</h2>}
+              render={(item) =>
+                renderUnidad(item, {
+                  layout: panelUnidad,
+                  busId,
+                  alerts: busAlerts,
+                  history,
+                  now,
+                  tecnico,
+                  resumen: resumenPor,
+                  exportar: puedeExportar,
+                  empresa: empresaDe(busId)?.nombre ?? "",
+                })
+              }
+            />
           </div>
         )}
 
-        {enEmpresas && (
-          <Section
-            title="Bitácora general"
-            meta={alerts.length > 0 && <Count n={alerts.length} label="alertas en todas las unidades" />}
-            action={<span className="text-xs text-muted">todas las empresas y unidades · sesión actual</span>}
-          >
-            <FleetLog
-              alerts={alerts}
-              empresaDe={(id) => empresaDe(id)?.nombre || "—"}
-              onOpen={abrirUnidad}
-              now={now}
-            />
-          </Section>
-        )}
-
-        {/* El backend no difunde eventos de seguridad por /ws/live (pueden contener datos controlados
-            por un atacante; ver backend-api/app/ws/manager.py). La sección solo aparece si llegan,
-            p. ej. en modo demo o cuando exista un endpoint dedicado para técnicos. */}
-        {enEmpresas && securityEvents.length > 0 && (
-          <Section title="Ciberseguridad" meta={<span className="text-xs text-muted">mensajes rechazados por el servidor</span>}>
-            <SecurityLog events={securityEvents} aceptados={accepted} />
-          </Section>
+        {/* Resumen de flota: todas las empresas (técnico en "Empresas") o las unidades de la empresa abierta.
+            La bitácora de ciberseguridad solo aparece en la vista global del técnico: el backend envía esos
+            eventos únicamente a ese rol (contienen datos controlados por un atacante; se muestran escapados). */}
+        {!chofer && (
+          <WidgetGrid
+            layout={panelFlota}
+            titulo={
+              <div>
+                <h2 className="text-lg font-semibold tracking-tight text-ink">
+                  {enEmpresas ? "Resumen de la flota" : `Resumen de ${nombreEmpresa || "tus unidades"}`}
+                </h2>
+                <p className="text-sm text-muted">
+                  {enEmpresas ? "Todas las empresas y unidades" : nUnidades} · alertas de los últimos 7 días
+                </p>
+              </div>
+            }
+            render={(item) =>
+              renderFlota(item, {
+                layout: panelFlota,
+                units: fleetUnits,
+                alerts: fleetAlerts,
+                porBus,
+                now,
+                tecnico,
+                global: enEmpresas,
+                empresas: enEmpresas ? empresas : actual ? [actual.empresa] : [],
+                empresaDe,
+                onOpen: abrirUnidad,
+                onOpenEmpresa: (id) => irA(id),
+                exportar: puedeExportar,
+                seguridad: { events: securityEvents, aceptados: accepted, bloqueados: blocked },
+              })
+            }
+          />
         )}
       </main>
     </div>

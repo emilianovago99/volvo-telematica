@@ -10,9 +10,19 @@ export interface Empresa {
   buses: string[];
 }
 
+/** Paneles que el usuario puede ver (los otorga un técnico o responsable; backend: app/security/permisos.py). */
+export interface Permisos {
+  widgets: string[];
+  exportar: boolean;
+}
+
 export interface User {
   username: string;
   role: Role;
+  /** Sin permisos (backend anterior): todo lo de su rol. */
+  permisos?: Permisos;
+  /** Roles a los que este usuario puede otorgar permisos. */
+  otorga?: Role[];
   buses: string[]; // unidades asignadas (backend-api/config/assignments.json)
   /** tecnico: todas las empresas · responsable: la suya · chofer: la suya, solo con su unidad. */
   empresas: Empresa[];
@@ -96,6 +106,13 @@ const demoUser = (username: string, role: Role, empresas: Empresa[]): User => ({
   role,
   empresas,
   buses: empresas.flatMap((e) => e.buses),
+  // Mismos valores por defecto que backend-api/app/security/permisos.py.
+  permisos:
+    role === "chofer"
+      ? { widgets: ["alertas", "cobertura"], exportar: false }
+      : role === "responsable"
+        ? { widgets: ["kpis", "alertas_tiempo", "alertas_tipo", "matriz", "ranking", "bitacora", "alertas", "tendencias", "historico", "estadisticas", "cobertura"], exportar: true }
+        : undefined,
 });
 
 const DEMO_USERS: Record<Role, User> = {

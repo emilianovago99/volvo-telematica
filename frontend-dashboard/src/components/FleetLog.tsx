@@ -1,22 +1,16 @@
-import { useState } from "react";
+import type { EmpresaVista } from "../lib/empresas";
 import { formatHora, formatRelativo } from "../lib/format";
-import { SEVERIDAD_LABEL } from "../lib/sensors";
-import type { AlertEvent, Severidad } from "../types/telemetry";
+import { EmpresaTag } from "./EmpresaSwitcher";
+import type { AlertEvent } from "../types/telemetry";
 import { SeverityIcon } from "./AlertList";
 import { IconShield } from "./icons";
 import { Label } from "./Section";
 
-const MAX_ROWS = 50;
-const FILTROS: { id: Severidad | "todas"; label: string }[] = [
-  { id: "todas", label: "Todas" },
-  { id: "critica", label: SEVERIDAD_LABEL.critica },
-  { id: "advertencia", label: SEVERIDAD_LABEL.advertencia },
-  { id: "info", label: SEVERIDAD_LABEL.info },
-];
+const MAX_ROWS = 300;
 
 /**
- * Bitácora general (solo técnico): alertas de todas las unidades de todas las empresas, más recientes
- * primero. Cada unidad es un enlace que abre su detalle arriba.
+ * Bitácora de alertas (ya filtradas por AlertFilters), más recientes primero. Cada unidad es un enlace
+ * que abre su detalle.
  */
 export function FleetLog({
   alerts,
@@ -25,45 +19,34 @@ export function FleetLog({
   now,
 }: {
   alerts: AlertEvent[];
-  empresaDe: (busId: string) => string;
+  empresaDe: (busId: string) => EmpresaVista | undefined;
   onOpen: (busId: string) => void;
   now: number;
 }) {
-  const [filtro, setFiltro] = useState<Severidad | "todas">("todas");
-  const rows = (filtro === "todas" ? alerts : alerts.filter((a) => a.severidad === filtro)).slice(0, MAX_ROWS);
+  const rows = alerts.slice(0, MAX_ROWS);
 
   return (
     <div>
-      <div role="group" aria-label="Filtrar por severidad" className="mb-4 inline-flex flex-wrap gap-1 rounded-lg bg-canvas p-1">
-        {FILTROS.map((f) => (
-          <button
-            key={f.id}
-            aria-pressed={filtro === f.id}
-            onClick={() => setFiltro(f.id)}
-            className={`min-h-8 rounded-md px-3 text-sm font-medium transition-colors duration-200 ${
-              filtro === f.id ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
-
       {rows.length === 0 ? (
         <p className="flex items-center gap-2 py-4 text-sm text-muted">
           <IconShield className="text-ok" />
-          {alerts.length === 0 ? "Sin alertas en ninguna unidad durante la sesión." : "Sin alertas con esta severidad."}
+          Sin alertas con estos filtros.
         </p>
       ) : (
-        <div className="overflow-x-auto">
+        <div
+          className="-mx-1 max-h-[32rem] overflow-auto overscroll-contain px-1"
+          tabIndex={0}
+          role="region"
+          aria-label={`Bitácora: ${rows.length} alertas`}
+        >
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead>
               <tr>
-                <th className="pb-3 pr-4 font-normal"><Label>Alerta</Label></th>
-                <th className="pb-3 pr-4 font-normal"><Label>Empresa</Label></th>
-                <th className="pb-3 pr-4 font-normal"><Label>Unidad</Label></th>
-                <th className="pb-3 pr-4 font-normal"><Label>Código</Label></th>
-                <th className="pb-3 font-normal"><Label>Hora</Label></th>
+                <th className="sticky top-0 z-10 bg-surface pb-3 pr-4 font-normal"><Label>Alerta</Label></th>
+                <th className="sticky top-0 z-10 bg-surface pb-3 pr-4 font-normal"><Label>Empresa</Label></th>
+                <th className="sticky top-0 z-10 bg-surface pb-3 pr-4 font-normal"><Label>Unidad</Label></th>
+                <th className="sticky top-0 z-10 bg-surface pb-3 pr-4 font-normal"><Label>Código</Label></th>
+                <th className="sticky top-0 z-10 bg-surface pb-3 font-normal"><Label>Hora</Label></th>
               </tr>
             </thead>
             <tbody>
@@ -80,7 +63,19 @@ export function FleetLog({
                       </span>
                     </span>
                   </td>
-                  <td className="py-3 pr-4 text-muted">{empresaDe(a.bus_id)}</td>
+                  <td className="py-3 pr-4 text-muted">
+                    {(() => {
+                      const e = empresaDe(a.bus_id);
+                      return e ? (
+                        <span className="flex items-center gap-2">
+                          <EmpresaTag empresa={e} size="sm" />
+                          <span className="truncate">{e.nombre}</span>
+                        </span>
+                      ) : (
+                        "—"
+                      );
+                    })()}
+                  </td>
                   <td className="py-3 pr-4">
                     <button
                       onClick={() => onOpen(a.bus_id)}

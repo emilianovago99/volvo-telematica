@@ -1,22 +1,293 @@
-"""Acceso a datos. ESQUELETO: firmas definidas, implementación pendiente (ver docs/backlog-inicial.md)."""
+"""Acceso a datos.
 
-from app.contracts import AlertEvent, SecurityEvent, TelemetryMessage
+Escrituras con el pool `writer` (telemetry_writer: solo INSERT) y lecturas con el pool `reader`
+(dashboard_reader: solo SELECT, sesión read-only). Ninguna consulta interpola texto: todo va parametrizado.
+"""
+
+import json
+from collections.abc import Iterable
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from app.contracts import AlertEvent, SecurityEvent, Sensores, TelemetryMessage
 from app.db.pool import Database
+
+SENSOR_COLUMNS: tuple[str, ...] = tuple(Sensores.model_fields)
+_SENSOR_SQL = ", ".join(SENSOR_COLUMNS)
 
 
 async def insert_telemetry(db: Database, msg: TelemetryMessage) -> None:
-    """INSERT en telematica.telemetria con el pool writer. UNIQUE(bus_id, seq) rechaza duplicados."""
-    raise NotImplementedError  # TODO(backend): implementar
+    """INSERT en telematica.telemetria. UNIQUE(bus_id, seq) rechaza duplicados (asyncpg.UniqueViolationError)
+    y la FK a telematica.buses rechaza unidades no registradas (asyncpg.ForeignKeyViolationError)."""
+    values = [_db_value(getattr(msg.sensores, c)) for c in SENSOR_COLUMNS]
+    placeholders = ", ".join(f"${i}" for i in range(5, 5 + len(SENSOR_COLUMNS)))
+    await db.writer.execute(
+        f"INSERT INTO telematica.telemetria (bus_id, seq, ts_dispositivo, nonce, {_SENSOR_SQL}) "  # noqa: S608
+        f"VALUES ($1, $2, $3, $4, {placeholders})",
+        msg.bus_id, msg.seq, msg.timestamp, msg.nonce, *values,
+    )
+
+
+def _db_value(v: float | bool | None) -> Decimal | bool | None:
+    # Columnas NUMERIC: Decimal desde su repr decimal (21.5 -> 21.5, no 21.4999…).
+    return Decimal(str(v)) if isinstance(v, float) else v
 
 
 async def insert_alert(db: Database, alert: AlertEvent) -> None:
-    raise NotImplementedError  # TODO(backend): implementar
+    await db.writer.execute(
+        "INSERT INTO telematica.alertas (bus_id, seq, tipo, severidad, mensaje, valor, creada_en) "
+        "VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        alert.bus_id, alert.seq, alert.tipo, alert.severidad, alert.mensaje,
+        _db_value(alert.valor), alert.creada_en,
+    )
 
 
 async def insert_security_event(db: Database, event: SecurityEvent) -> None:
-    raise NotImplementedError  # TODO(backend): implementar
+    await db.writer.execute(
+        "INSERT INTO telematica.eventos_seguridad (ocurrido_en, tipo, severidad, bus_id, topico, detalle) "
+        "VALUES ($1, $2, $3, $4, $5, $6::jsonb)",
+        event.ocurrido_en, event.tipo, event.severidad, event.bus_id, event.topico,
+        json.dumps(event.detalle, ensure_ascii=False, default=str),
+    )
 
 
 async def load_last_seq_per_bus(db: Database) -> dict[str, int]:
-    """SELECT bus_id, max(seq) ... con el pool reader. Siembra ReplayGuard al arrancar."""
-    raise NotImplementedError  # TODO(backend): implementar
+    """Último seq aceptado por unidad. Siembra ReplayGuard al arrancar (anti-replay tras reinicio)."""
+    rows = await db.reader.fetch("SELECT bus_id, max(seq) AS seq FROM telematica.telemetria GROUP BY bus_id")
+    return {r["bus_id"]: int(r["seq"]) for r in rows}
+
+
+# ---------------------------------------------------------------- Lecturas para la API REST
+
+
+async def list_buses(db: Database, bus_ids: Iterable[str]) -> list[dict[str, Any]]:
+    rows = await db.reader.fetch(
+        """
+        SELECT b.bus_id, b.modelo, b.activo, u.ultima
+        FROM telematica.buses b
+        LEFT JOIN LATERAL (
+            SELECT max(ts_recepcion) AS ultima FROM telematica.telemetria t WHERE t.bus_id = b.bus_id
+        ) u ON TRUE
+        WHERE b.bus_id = ANY($1::text[])
+        ORDER BY b.bus_id
+        """,
+        list(bus_ids),
+    )
+    return [dict(r) for r in rows]
+
+
+async def telemetry_history(
+    db: Database, bus_id: str, desde: datetime, hasta: datetime, limite: int
+) -> list[dict[str, Any]]:
+    """Lecturas de una unidad en [desde, hasta], las `limite` más recientes, en orden cronológico."""
+    rows = await db.reader.fetch(
+        f"""
+        SELECT * FROM (
+            SELECT bus_id, seq, ts_dispositivo, ts_recepcion, {_SENSOR_SQL}
+            FROM telematica.telemetria
+            WHERE bus_id = $1 AND ts_recepcion BETWEEN $2 AND $3
+            ORDER BY ts_recepcion DESC
+            LIMIT $4
+        ) t ORDER BY ts_recepcion
+        """,  # noqa: S608 — solo nombres de columna fijos del catálogo
+        bus_id, desde, hasta, limite,
+    )
+    return [_row_to_telemetry(r) for r in rows]
+
+
+def _row_to_telemetry(r: Any) -> dict[str, Any]:
+    sensores = {}
+    for c in SENSOR_COLUMNS:
+        v = r[c]
+        if v is None:
+            continue
+        sensores[c] = v if isinstance(v, bool) else float(v)
+    return {
+        "bus_id": r["bus_id"],
+        "seq": r["seq"],
+        "timestamp": r["ts_dispositivo"],
+        "received_at": r["ts_recepcion"],
+        "sensores": sensores,
+    }
+
+
+async def recent_alerts(db: Database, bus_ids: Iterable[str], desde: datetime, limite: int) -> list[dict]:
+    rows = await db.reader.fetch(
+        """
+        SELECT bus_id, seq, tipo, severidad, mensaje, valor, creada_en
+        FROM telematica.alertas
+        WHERE bus_id = ANY($1::text[]) AND creada_en >= $2
+        ORDER BY creada_en DESC
+        LIMIT $3
+        """,
+        list(bus_ids), desde, limite,
+    )
+    return [{**dict(r), "valor": None if r["valor"] is None else float(r["valor"])} for r in rows]
+
+
+async def recent_security_events(db: Database, desde: datetime, limite: int) -> list[dict]:
+    rows = await db.reader.fetch(
+        """
+        SELECT tipo, severidad, bus_id, topico, ocurrido_en, detalle
+        FROM telematica.eventos_seguridad
+        WHERE ocurrido_en >= $1
+        ORDER BY ocurrido_en DESC
+        LIMIT $2
+        """,
+        desde, limite,
+    )
+    return [{**dict(r), "detalle": _jsonb(r["detalle"])} for r in rows]
+
+
+def _jsonb(v: Any) -> Any:
+    # asyncpg devuelve JSONB como texto salvo que se registre un codec.
+    return json.loads(v) if isinstance(v, str) else v
+
+
+async def security_stats(db: Database, desde: datetime) -> dict[str, int]:
+    row = await db.reader.fetchrow(
+        """
+        SELECT
+            (SELECT count(*) FROM telematica.telemetria WHERE ts_recepcion >= $1) AS aceptados,
+            (SELECT count(*) FROM telematica.eventos_seguridad WHERE ocurrido_en >= $1) AS bloqueados
+        """,
+        desde,
+    )
+    return {"aceptados": int(row["aceptados"]), "bloqueados": int(row["bloqueados"])}
+
+
+_BOOL_SENSORS = {c for c, f in Sensores.model_fields.items() if "bool" in str(f.annotation).lower()}
+
+
+def _agg_sql(c: str) -> str:
+    # Booleanos: fracción del intervalo en True (0..1). Numéricos: promedio, mínimo y máximo.
+    if c in _BOOL_SENSORS:
+        return f"avg({c}::int) AS {c}__avg, NULL::float8 AS {c}__min, NULL::float8 AS {c}__max"
+    return f"avg({c})::float8 AS {c}__avg, min({c})::float8 AS {c}__min, max({c})::float8 AS {c}__max"
+
+
+_RESUMEN_SQL = ", ".join(_agg_sql(c) for c in SENSOR_COLUMNS)
+
+
+async def telemetry_summary(
+    db: Database, bus_id: str, desde: datetime, hasta: datetime, bucket_s: int
+) -> list[dict[str, Any]]:
+    """Agregado por intervalos de `bucket_s` segundos: lecturas recibidas y avg/min/max por sensor.
+    Solo intervalos con datos (los huecos = sin conexión se ven como ausencias)."""
+    rows = await db.reader.fetch(
+        f"""
+        SELECT date_bin(make_interval(secs => $4), ts_recepcion, TIMESTAMPTZ '2000-01-01') AS t,
+               count(*) AS n, {_RESUMEN_SQL}
+        FROM telematica.telemetria
+        WHERE bus_id = $1 AND ts_recepcion >= $2 AND ts_recepcion < $3
+        GROUP BY 1 ORDER BY 1
+        """,  # noqa: S608 — solo nombres de columna fijos del catálogo
+        bus_id, desde, hasta, bucket_s,
+    )
+    out = []
+    for r in rows:
+        sensores = {}
+        for c in SENSOR_COLUMNS:
+            if r[f"{c}__avg"] is None:
+                continue
+            sensores[c] = {
+                "avg": float(r[f"{c}__avg"]),
+                "min": None if r[f"{c}__min"] is None else float(r[f"{c}__min"]),
+                "max": None if r[f"{c}__max"] is None else float(r[f"{c}__max"]),
+            }
+        out.append({"t": r["t"], "n": int(r["n"]), "sensores": sensores})
+    return out
+
+
+# ---------------------------------------------------------------- Presentación de empresas
+
+_PERFIL_CAMPOS = ("nombre", "abrev", "color")
+
+
+async def empresas_perfil(db: Database, ids: Iterable[str]) -> list[dict[str, Any]]:
+    rows = await db.reader.fetch(
+        "SELECT empresa_id AS id, nombre, abrev, color, actualizado_en, actualizado_por "
+        "FROM telematica.empresas_perfil WHERE empresa_id = ANY($1::text[])",
+        list(ids),
+    )
+    return [dict(r) for r in rows]
+
+
+async def actualizar_empresa_perfil(
+    db: Database, empresa_id: str, cambios: dict[str, str | None], usuario: str, sujeto: str
+) -> dict[str, Any]:
+    """Aplica `cambios` (solo los campos presentes; None = por defecto) y deja constancia en el historial,
+    todo en una transacción. Devuelve el perfil resultante."""
+    async with db.writer.acquire() as con, con.transaction():
+        antes = await con.fetchrow(
+            "SELECT nombre, abrev, color FROM telematica.empresas_perfil WHERE empresa_id = $1 FOR UPDATE",
+            empresa_id,
+        )
+        previo = {c: (antes[c] if antes else None) for c in _PERFIL_CAMPOS}
+        nuevo = {**previo, **{c: v for c, v in cambios.items() if c in _PERFIL_CAMPOS}}
+        row = await con.fetchrow(
+            """
+            INSERT INTO telematica.empresas_perfil
+                (empresa_id, nombre, abrev, color, actualizado_en, actualizado_por)
+            VALUES ($1, $2, $3, $4, now(), $5)
+            ON CONFLICT (empresa_id) DO UPDATE
+               SET nombre = EXCLUDED.nombre, abrev = EXCLUDED.abrev, color = EXCLUDED.color,
+                   actualizado_en = EXCLUDED.actualizado_en, actualizado_por = EXCLUDED.actualizado_por
+            RETURNING empresa_id AS id, nombre, abrev, color, actualizado_en, actualizado_por
+            """,
+            empresa_id, nuevo["nombre"], nuevo["abrev"], nuevo["color"], usuario,
+        )
+        await con.execute(
+            "INSERT INTO telematica.empresas_perfil_historial "
+            "(empresa_id, cambiado_por, sujeto, antes, despues) VALUES ($1, $2, $3, $4::jsonb, $5::jsonb)",
+            empresa_id, usuario, sujeto,
+            json.dumps(previo, ensure_ascii=False), json.dumps(nuevo, ensure_ascii=False),
+        )
+    return dict(row)
+
+
+# ---------------------------------------------------------------- Permisos de vista
+
+
+async def permisos_vista(db: Database, empresa_ids: Iterable[str]) -> list[dict[str, Any]]:
+    rows = await db.reader.fetch(
+        "SELECT empresa_id, rol, widgets, exportar, actualizado_en, actualizado_por "
+        "FROM telematica.permisos_vista WHERE empresa_id = ANY($1::text[])",
+        list(empresa_ids),
+    )
+    return [{**dict(r), "widgets": list(r["widgets"])} for r in rows]
+
+
+async def guardar_permisos_vista(
+    db: Database, empresa_id: str, rol: str, widgets: list[str], exportar: bool, usuario: str, sujeto: str
+) -> dict[str, Any]:
+    """Guarda los permisos de un rol en una empresa y deja constancia en el historial (una transacción)."""
+    async with db.writer.acquire() as con, con.transaction():
+        antes = await con.fetchrow(
+            "SELECT widgets, exportar FROM telematica.permisos_vista "
+            "WHERE empresa_id = $1 AND rol = $2 FOR UPDATE",
+            empresa_id, rol,
+        )
+        row = await con.fetchrow(
+            """
+            INSERT INTO telematica.permisos_vista
+                (empresa_id, rol, widgets, exportar, actualizado_en, actualizado_por)
+            VALUES ($1, $2, $3::text[], $4, now(), $5)
+            ON CONFLICT (empresa_id, rol) DO UPDATE
+               SET widgets = EXCLUDED.widgets, exportar = EXCLUDED.exportar,
+                   actualizado_en = EXCLUDED.actualizado_en, actualizado_por = EXCLUDED.actualizado_por
+            RETURNING empresa_id, rol, widgets, exportar, actualizado_en, actualizado_por
+            """,
+            empresa_id, rol, widgets, exportar, usuario,
+        )
+        previo = {"widgets": list(antes["widgets"]), "exportar": antes["exportar"]} if antes else None
+        await con.execute(
+            "INSERT INTO telematica.permisos_vista_historial "
+            "(empresa_id, rol, cambiado_por, sujeto, antes, despues) "
+            "VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb)",
+            empresa_id, rol, usuario, sujeto,
+            None if previo is None else json.dumps(previo),
+            json.dumps({"widgets": widgets, "exportar": exportar}),
+        )
+    return {**dict(row), "widgets": list(row["widgets"])}
