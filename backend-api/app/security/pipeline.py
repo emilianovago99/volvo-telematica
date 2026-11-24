@@ -20,6 +20,7 @@ SEVERITY = {
     "fuera_de_ventana": "advertencia",
     "replay_seq": "critica",
     "replay_nonce": "critica",
+    "bus_no_registrado": "critica",  # detectado al persistir (FK a telematica.buses)
 }
 
 

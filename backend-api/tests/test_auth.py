@@ -1,6 +1,7 @@
 import json
 import time
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -13,6 +14,38 @@ from starlette.websockets import WebSocketDisconnect
 from app.config import Settings
 from app.contracts import LiveEnvelope, SecurityEvent, Sensores, TelemetryEvent
 from app.main import app
+from app.security.auth import AuthService, LoginError, Principal, Session, load_assignments
+from app.ws.manager import ConnectionManager
+
+ASSIGNMENTS = {
+    "empresas": {
+        "omnibus": {"nombre": "Omnibus", "buses": ["VOLVO-9800-01", "VOLVO-9800-02"]},
+        "norte": {"nombre": "Transportes del Norte", "buses": ["VOLVO-9800-03"]},
+    },
+    "usuarios": {
+        "tec": {},
+        "resp": {"empresa": "omnibus"},
+        "chofer": {"empresa": "omnibus", "bus": "VOLVO-9800-01"},
+    },
+}
+ALL = {"VOLVO-9800-01", "VOLVO-9800-02", "VOLVO-9800-03"}
+OMNIBUS = {"VOLVO-9800-01", "VOLVO-9800-02"}
+CHOFER = {"VOLVO-9800-01"}
+
+
+def write_assignments(tmp_path, data):
+    path = tmp_path / "assignments.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def auth(tmp_path):
+    return AuthService(Settings(assignments_file=write_assignments(tmp_path, ASSIGNMENTS)))
+
+
+def mock_identity_provider(auth, monkeypatch, groups, subject):
+    """Inicia un login y simula a Keycloak devolviendo un id_token firmado con esos grupos."""
 from app.security.auth import AuthService, Principal, Session
 from app.ws.manager import ConnectionManager
 
@@ -40,6 +73,7 @@ async def test_oidc_groups_and_assignments(auth, monkeypatch, groups, subject, a
     public_key = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private_key.public_key()))
     public_key["kid"] = "test-key"
     state, url = auth.begin_login()
+    nonce = parse_qs(urlparse(url).query)["nonce"][0]
     parameters = parse_qs(urlparse(url).query)
     assert parameters["code_challenge_method"] == ["S256"]
     nonce = parameters["nonce"][0]
@@ -59,10 +93,92 @@ async def test_oidc_groups_and_assignments(auth, monkeypatch, groups, subject, a
     monkeypatch.setattr("app.security.auth.httpx.AsyncClient", lambda **kwargs: original(
         transport=httpx.MockTransport(handle), **kwargs,
     ))
+    return state, url
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"user-1": ["VOLVO-9800-01"]},  # formato anterior
+        {**ASSIGNMENTS, "usuarios": {"x": {"empresa": "desconocida"}}},
+        {**ASSIGNMENTS, "usuarios": {"x": {"empresa": "norte", "bus": "VOLVO-9800-01"}}},
+        {**ASSIGNMENTS, "usuarios": {"x": {"rol": "tecnico"}}},
+        {
+            "empresas": {
+                "a": {"nombre": "A", "buses": ["VOLVO-9800-01"]},
+                "b": {"nombre": "B", "buses": ["VOLVO-9800-01"]},
+            },
+            "usuarios": {},
+        },
+    ],
+)
+def test_invalid_assignments_are_rejected(tmp_path, data):
+    with pytest.raises(ValueError):
+        load_assignments(write_assignments(tmp_path, data))
+
+
+@pytest.mark.parametrize(
+    ("groups", "subject", "error_code"),
+    [
+        (["/choferes"], "resp", "sin_unidad"),
+        (["/choferes", "/responsables"], "chofer", "sin_rol"),
+        (["/otro"], "chofer", "sin_rol"),
+        (["/choferes"], "unknown", "sin_unidad"),
+    ],
+)
+async def test_login_errors_carry_fixed_codes(auth, monkeypatch, groups, subject, error_code):
+    state, _ = mock_identity_provider(auth, monkeypatch, groups, subject)
+    with pytest.raises(LoginError) as info:
+        await auth.finish_login(state, "code")
+    assert info.value.code == error_code
+
+
+@pytest.mark.parametrize(
+    ("query", "cookie", "expected"),
+    [
+        ("?error=access_denied&state=s", "s", "/?error=cancelado"),
+        ("?state=s&code=c", "otro", "/?error=sesion_vencida"),
+        ("?state=s&code=c", "s", "/?error=sesion_vencida"),  # intento desconocido o vencido
+        ("", "", "/?error=sesion_vencida"),
+    ],
+)
+def test_callback_redirects_with_error_code(auth, query, cookie, expected):
+    app.state.auth = auth
+    client = TestClient(app, base_url="https://localhost")
+    if cookie:
+        client.cookies.set("volvo_login_state", cookie)
+    response = client.get(f"/api/auth/callback{query}", follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == expected
+    assert "volvo_session" not in response.cookies
+
+
+@pytest.mark.parametrize(
+    ("groups", "subject", "buses", "empresas"),
+    [
+        (["/tecnicos-volvo"], "tec", ALL, ["omnibus", "norte"]),
+        (["/responsables"], "resp", OMNIBUS, ["omnibus"]),
+        (["/choferes"], "chofer", CHOFER, ["omnibus"]),
+        # El alcance lo decide el rol que llega en el token (grupo de Keycloak), no la entrada del archivo.
+        (["/tecnicos-volvo"], "resp", ALL, ["omnibus", "norte"]),
+        (["/responsables"], "chofer", OMNIBUS, ["omnibus"]),
+        (["/choferes"], "resp", None, None),  # chofer sin unidad asignada
+        (["/responsables"], "tec", None, None),  # responsable sin empresa
+        (["/choferes"], "unknown", None, None),
+        (["/choferes", "/responsables"], "chofer", None, None),
+        (["/otro"], "chofer", None, None),
+    ],
+)
+async def test_oidc_groups_and_assignments(auth, monkeypatch, groups, subject, buses, empresas):
+    accepted = buses is not None
+    state, url = mock_identity_provider(auth, monkeypatch, groups, subject)
+    assert parse_qs(urlparse(url).query)["code_challenge_method"] == ["S256"]
     if accepted:
         session_id = await auth.finish_login(state, "code")
         session = auth.session(session_id)
         assert session is not None
+        assert session.principal.buses == buses
+        assert [e.id for e in session.principal.empresas] == empresas
         assert session.principal.buses == {"VOLVO-9800-01"}
     else:
         with pytest.raises(ValueError):
@@ -115,6 +231,16 @@ async def test_broadcast_respects_bus_and_revocation(auth):
     assert len(allowed.messages) == 1
 
 
+def test_http_and_websocket_reject_unauthorized(auth, monkeypatch):
+    async def audit_insert(target, event):
+        pass
+
+    monkeypatch.setattr("app.api.audit_middleware.insert_audit", audit_insert)
+    monkeypatch.setattr("app.api.auth.insert_audit", audit_insert)
+    monkeypatch.setattr("app.main.insert_audit", audit_insert)
+    app.state.auth = auth
+    app.state.ws = ConnectionManager(auth)
+    app.state.db = SimpleNamespace(writer=object())
 def test_http_and_websocket_reject_unauthorized(auth):
     app.state.auth = auth
     app.state.ws = ConnectionManager(auth)
@@ -127,6 +253,9 @@ def test_http_and_websocket_reject_unauthorized(auth):
     auth.sessions["valid"] = Session(Principal("user-1", "demo", "chofer", frozenset({"VOLVO-9800-01"})),
                                      time.time() + 60)
     client.cookies.set("volvo_session", "valid")
+    me = client.get("/api/auth/me").json()
+    assert me["role"] == "chofer"
+    assert me["empresas"] == []
     assert client.get("/api/auth/me").json()["role"] == "chofer"
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/ws/live", headers={"origin": "https://evil.example"}):

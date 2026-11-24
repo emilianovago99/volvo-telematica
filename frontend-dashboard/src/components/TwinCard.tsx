@@ -1,0 +1,195 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useReducedMotion } from "../hooks/useReducedMotion";
+import { describirModelo, type Librea, type Modelo } from "../lib/flota";
+import type { Estado } from "../lib/sensors";
+import type { Sensores } from "../types/telemetry";
+import { BusTwin3D, type TwinApi, type TwinView } from "./BusTwin3D";
+import { IconCollapse, IconExpand, IconMinus, IconPlus, IconReset } from "./icons";
+
+const VIEWS: { id: TwinView; label: string }[] = [
+  { id: "exterior", label: "Exterior" },
+  { id: "interior", label: "Interior" },
+];
+
+/**
+ * Gemelo digital con controles: vista exterior/interior, giro automático, zoom, restablecer
+ * y pantalla completa (API Fullscreen; si el navegador no la permite, se expande sobre la página).
+ */
+export function TwinCard({
+  busId,
+  sensores,
+  estados,
+  modelo,
+  librea,
+}: {
+  busId?: string;
+  sensores?: Sensores;
+  estados: { ac?: Estado; wc?: Estado; luz?: Estado };
+  modelo: Modelo;
+  librea: Librea;
+}) {
+  const [view, setView] = useState<TwinView>("exterior");
+  const [rotate, setRotate] = useState(true);
+  const [expanded, setExpanded] = useState(false);
+  const reducedMotion = useReducedMotion();
+  const sectionRef = useRef<HTMLElement>(null);
+  const api = useRef<TwinApi | null>(null);
+  const puedeGirar = view === "exterior" && !reducedMotion;
+
+  // Sincroniza el estado con la API Fullscreen (Esc o el botón del navegador también la cierran).
+  useEffect(() => {
+    const onChange = () => setExpanded(document.fullscreenElement === sectionRef.current);
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
+  // Modo expandido sin API Fullscreen: Esc lo cierra.
+  useEffect(() => {
+    if (!expanded || document.fullscreenElement) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExpanded(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [expanded]);
+
+  const toggleExpanded = async () => {
+    const el = sectionRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+    } else if (expanded) {
+      setExpanded(false);
+    } else if (document.fullscreenEnabled) {
+      try {
+        await el.requestFullscreen();
+      } catch {
+        setExpanded(true); // p. ej. bloqueado por permisos del iframe
+      }
+    } else {
+      setExpanded(true);
+    }
+  };
+
+  return (
+    <section
+      ref={sectionRef}
+      aria-label="Gemelo digital"
+      className={`overflow-hidden border-line bg-linear-to-b from-[#eef2f4] to-[#dfe5e9] ${
+        expanded ? "fixed inset-0 z-50 h-dvh w-screen" : "relative rounded-xl border"
+      }`}
+    >
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-wrap items-start justify-between gap-3 p-4">
+        <div>
+          <h2 className="text-[15px] font-semibold text-ink">
+            Gemelo digital{expanded && busId ? ` · ${busId}` : ""}
+          </h2>
+          <p className="text-xs font-medium text-ink/80">{describirModelo(modelo)}</p>
+          <p className="text-xs text-muted">
+            {view === "interior"
+              ? modelo.pisos === 2
+                ? "Techo y costado retirados: se ve el piso superior y, por el costado, el inferior"
+                : "Techo y costado retirados para ver el interior"
+              : expanded
+                ? "Arrastra para girar · rueda o pellizco para acercar"
+                : "Arrastra para girar el modelo"}
+          </p>
+        </div>
+        <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="Vista del modelo" className="inline-flex rounded-lg bg-surface/90 p-1 shadow-sm">
+            {VIEWS.map((v) => (
+              <button
+                key={v.id}
+                aria-pressed={view === v.id}
+                onClick={() => setView(v.id)}
+                className={`min-h-8 rounded-md px-3 text-sm font-medium transition-colors duration-200 ${
+                  view === v.id ? "bg-accent text-white" : "text-muted hover:text-ink"
+                }`}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+          {puedeGirar && (
+            <button
+              aria-pressed={rotate}
+              onClick={() => setRotate((r) => !r)}
+              className="min-h-10 rounded-lg bg-surface/90 px-3 text-sm font-medium text-ink shadow-sm transition-colors duration-200 hover:bg-surface"
+            >
+              {rotate ? "Pausar giro" : "Girar"}
+            </button>
+          )}
+          <ToolButton label={expanded ? "Salir de pantalla completa" : "Pantalla completa"} onClick={() => void toggleExpanded()}>
+            {expanded ? <IconCollapse /> : <IconExpand />}
+          </ToolButton>
+        </div>
+      </header>
+
+      <BusTwin3D
+        sensores={sensores}
+        estados={estados}
+        view={view}
+        rotate={rotate}
+        reducedMotion={reducedMotion}
+        modelo={modelo}
+        librea={librea}
+        wheelZoom={expanded}
+        apiRef={api}
+        className={expanded ? "h-full w-full" : "h-[380px] w-full sm:h-[460px]"}
+      />
+
+      {/* Zoom y restablecer: siempre disponibles con botones (teclado y táctil). */}
+      <div className="absolute bottom-3 right-3 z-30 flex flex-col gap-1 rounded-lg bg-surface/90 p-1 shadow-sm">
+        <ToolButton label="Acercar" onClick={() => api.current?.zoom(0.8)} flat>
+          <IconPlus />
+        </ToolButton>
+        <ToolButton label="Alejar" onClick={() => api.current?.zoom(1.25)} flat>
+          <IconMinus />
+        </ToolButton>
+        <ToolButton label="Restablecer vista" onClick={() => api.current?.reset()} flat>
+          <IconReset />
+        </ToolButton>
+      </div>
+
+      <ul className="pointer-events-none absolute bottom-3 left-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" aria-hidden>
+        <Legend color="bg-ok" label="Normal" />
+        <Legend color="bg-[#c2560f]" label="Atención" />
+        <Legend color="bg-[#aab1ba]" label="Sin datos / no instalado" />
+      </ul>
+    </section>
+  );
+}
+
+function ToolButton({
+  label,
+  onClick,
+  flat = false,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  flat?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className={`grid size-10 place-items-center text-ink transition-colors duration-200 hover:bg-canvas ${
+        flat ? "rounded-md" : "rounded-lg bg-surface/90 shadow-sm"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Legend({ color, label }: { color: string; label: string }) {
+  return (
+    <li className="flex items-center gap-1.5">
+      <span className={`size-2 rounded-full ${color}`} />
+      {label}
+    </li>
+  );
+}

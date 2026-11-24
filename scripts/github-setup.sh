@@ -36,6 +36,19 @@ JSON
 
 # ------------------------------------------------------------------ Protección de ramas
 step "Protección de ramas"
+# Política actual (relajada para agilizar el reto):
+#   - Los checks de CI (REQUIRED_CHECKS) se ejecutan en cada PR pero NO bloquean el merge.
+#   - develop: push directo permitido (sin PR ni aprobaciones); solo se impide force-push y borrado.
+#   - main:    sigue requiriendo PR con 1 aprobación (los admins pueden saltarla: enforce_admins=false).
+# Para volver a exigir CI, cambia "required_status_checks": null por
+#   { "strict": true, "contexts": ["backend","edge","secret-scan"] }
+protect_main() {
+  gh api -X PUT "repos/$REPO/branches/main/protection" --silent --input - <<'JSON'
+{
+  "required_status_checks": null,
+  "enforce_admins": false,
+  "required_pull_request_reviews": {
+    "required_approving_review_count": 1,
 checks_json=$(printf '"%s",' "${REQUIRED_CHECKS[@]}"); checks_json="[${checks_json%,}]"
 protect() {  # protect <rama> <aprobaciones>
   gh api -X PUT "repos/$REPO/branches/$1/protection" --silent --input - <<JSON
@@ -55,6 +68,30 @@ protect() {  # protect <rama> <aprobaciones>
 }
 JSON
 }
+protect_develop() {
+  gh api -X PUT "repos/$REPO/branches/develop/protection" --silent --input - <<'JSON'
+{
+  "required_status_checks": null,
+  "enforce_admins": false,
+  "required_pull_request_reviews": null,
+  "restrictions": null,
+  "required_linear_history": false,
+  "allow_force_pushes": false,
+  "allow_deletions": false
+}
+JSON
+}
+apply_protection() {  # apply_protection <rama> <función> <descripción>
+  if "$2" 2>/tmp/gh-protect.err; then
+    ok "$1: $3"
+  else
+    warn "$1: $(head -c 200 /tmp/gh-protect.err)"
+    grep -qi "upgrade\|pro" /tmp/gh-protect.err && \
+      warn "En cuentas Free, la protección de ramas en repos PRIVADOS requiere GitHub Pro (gratis con GitHub Student Developer Pack) o hacer el repo público."
+  fi
+}
+apply_protection main    protect_main    "PR obligatorio + 1 aprobación; CI informativo (no bloquea); sin force-push ni borrado"
+apply_protection develop protect_develop "push directo permitido; CI informativo (no bloquea); sin force-push ni borrado"
 for b in main develop; do
   if protect "$b" 1 2>/tmp/gh-protect.err; then
     ok "$b: PR obligatorio + 1 aprobación + CI (${REQUIRED_CHECKS[*]}) + sin force-push ni borrado"

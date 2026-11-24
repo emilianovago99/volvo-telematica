@@ -45,6 +45,32 @@ make up
 
 Guía completa (Docker, simulador de autobús, dashboard y pruebas de ataque): **[docs/ejecucion-local.md](docs/ejecucion-local.md)**.
 
+## Auditoría de acciones
+
+La pestaña **Auditoría** es exclusiva de técnicos. Registra las solicitudes de la aplicación (incluidas las
+rechazadas) y los intentos de conexión al canal en vivo; muestra fecha, identidad conocida, acción, recurso y
+resultado. Los cambios de perfil de empresa y permisos incluyen el antes y después y se guardan en la misma
+transacción que su auditoría. La información de acceso se limita a parámetros seleccionados: no se almacenan
+contraseñas, cookies, tokens ni cuerpos arbitrarios.
+
+En una BD nueva, la tabla se crea al iniciar PostgreSQL. **Para una BD existente**, aplicar la migración antes
+de desplegar el backend actualizado:
+
+```bash
+docker compose exec -T database psql -v ON_ERROR_STOP=1 -U volvo_admin -d volvo_telemetry \
+  < database/init/05_auditoria.sql
+```
+
+Si no es posible guardar la auditoría, la aplicación bloquea las acciones auditadas; el endpoint de salud queda
+disponible. No es posible registrar en la misma BD los intentos mientras esta se encuentre indisponible: el
+fallo se reporta en los logs del backend. Los historiales antiguos no se importan automáticamente.
+
+Esta auditoría no cubre accesos directos a PostgreSQL, cambios directos a `assignments.json` o Keycloak, ni
+cada mensaje transmitido por WebSocket o MQTT. La conexión WebSocket sí se registra. Las consultas automáticas
+del dashboard también generan eventos. El rol de escritura no puede modificar ni borrar registros de auditoría,
+pero un administrador de PostgreSQL sí puede; para producción hacen falta retención, monitoreo y protección
+externa de los registros.
+
 ## Documentación (entregables del reto)
 
 | Entregable | Documento |
@@ -56,6 +82,8 @@ Guía completa (Docker, simulador de autobús, dashboard y pruebas de ataque): *
 | Plan de validación | [docs/plan-validacion.md](docs/plan-validacion.md) |
 | Contrato de datos | [shared/contracts/README.md](shared/contracts/README.md) |
 | Backlog inicial | [docs/backlog-inicial.md](docs/backlog-inicial.md) |
+| Design system (UI) | [docs/design-system.md](docs/design-system.md) |
+| Sensores configurables por unidad | [docs/sensores-configurables.md](docs/sensores-configurables.md) |
 
 Para contribuir, lee [CONTRIBUTING.md](CONTRIBUTING.md) y [SECURITY.md](SECURITY.md).
 

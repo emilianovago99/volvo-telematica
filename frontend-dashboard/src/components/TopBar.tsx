@@ -1,0 +1,177 @@
+import type { ConnectionState } from "../hooks/useLiveTelemetry";
+import { ROLE_NAMES, type User } from "../hooks/useSession";
+import { formatRelativo } from "../lib/format";
+import type { EmpresaVista } from "../lib/empresas";
+import type { AlertEvent } from "../types/telemetry";
+import { IconBus, IconShield } from "./icons";
+import { useEffect, useRef, useState } from "react";
+import { NotificationBell } from "./Notifications";
+
+const CONN: Record<ConnectionState, { label: string; cls: string; dot: string }> = {
+  en_linea: { label: "En línea", cls: "bg-ok-soft text-ok", dot: "bg-ok" },
+  conectando: { label: "Conectando…", cls: "bg-warn-soft text-warn", dot: "bg-warn animate-pulse" },
+  desconectado: { label: "Sin conexión", cls: "bg-bad-soft text-bad", dot: "bg-bad" },
+};
+
+/** Marca propia del producto: isotipo + nombre. */
+export function Brand() {
+  return (
+    <span className="flex items-center gap-2.5">
+      <span aria-hidden className="grid size-8 place-items-center rounded-lg bg-accent text-white">
+        <IconBus width={18} height={18} />
+      </span>
+      <span className="text-[15px] font-semibold leading-tight text-ink">
+        Telemática <span className="hidden font-normal text-muted sm:inline">de carrocería</span>
+      </span>
+    </span>
+  );
+}
+
+const initials = (name: string) =>
+  name
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]!.toUpperCase())
+    .join("") || "?";
+
+export function TopBar({
+  user,
+  onLogout,
+  state,
+  alerts,
+  onOpenAlert,
+  empresaDe,
+  onPermisos,
+  lastUpdate,
+  now,
+}: {
+  user: User;
+  onLogout: () => void;
+  state: ConnectionState;
+  alerts: AlertEvent[];
+  onOpenAlert: (busId: string) => void;
+  empresaDe?: (busId: string) => EmpresaVista | undefined;
+  /** Abre "Permisos de vista" (técnico y responsable). */
+  onPermisos?: () => void;
+  lastUpdate: string | undefined;
+  now: number;
+}) {
+  const conn = CONN[state];
+  return (
+    <header className="sticky top-0 z-40 border-b border-line bg-surface/90 backdrop-blur">
+      <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:gap-4 sm:px-6">
+        <Brand />
+
+        <div className="ml-auto flex items-center gap-2 sm:gap-4">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${conn.cls}`}
+            role="status"
+            aria-live="polite"
+          >
+            <span className={`size-1.5 rounded-full ${conn.dot}`} aria-hidden />
+            {conn.label}
+            {lastUpdate && <span className="hidden font-normal opacity-80 md:inline">· {formatRelativo(lastUpdate, now)}</span>}
+          </span>
+
+          <NotificationBell usuario={user.username} alerts={alerts} onOpen={onOpenAlert} now={now} empresaDe={empresaDe} />
+
+          <UserMenu user={user} onPermisos={onPermisos} />
+
+          <button
+            onClick={onLogout}
+            className="h-9 rounded-lg border border-line px-3 text-sm font-medium text-ink transition-colors duration-200 hover:bg-canvas"
+          >
+            Salir
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+/**
+ * Usuario: avatar, nombre y rol. Si puede administrar (técnico, responsable) es un botón que abre un menú
+ * con "Permisos de vista"; si no, solo muestra la identidad.
+ */
+function UserMenu({ user, onPermisos }: { user: User; onPermisos?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const boton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        boton.current?.focus();
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const identidad = (
+    <>
+      <span aria-hidden className="grid size-9 place-items-center rounded-full bg-accent-soft text-xs font-semibold text-accent">
+        {initials(user.username)}
+      </span>
+      <span className="hidden text-left leading-tight sm:block">
+        <span className="block text-sm font-medium text-ink">{user.username}</span>
+        <span className="block text-xs text-muted">{ROLE_NAMES[user.role]}</span>
+      </span>
+    </>
+  );
+
+  if (!onPermisos) return <div className="flex items-center gap-2.5">{identidad}</div>;
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        ref={boton}
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Menú de ${user.username}`}
+        className={`flex items-center gap-2.5 rounded-lg py-1 pl-1 pr-2 transition-colors duration-200 hover:bg-canvas ${open ? "bg-canvas" : ""}`}
+      >
+        {identidad}
+        <span aria-hidden className={`text-xs text-subtle transition-transform duration-200 ${open ? "rotate-180" : ""}`}>▾</span>
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 top-12 z-50 w-72 overflow-hidden rounded-xl border border-line bg-surface py-1.5 shadow-[0_12px_32px_rgb(16_24_40/0.14)]"
+        >
+          <p className="px-4 pb-2 pt-1.5 text-xs font-medium text-muted">Administración</p>
+          <button
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onPermisos();
+            }}
+            className="flex w-full items-start gap-3 px-4 py-2.5 text-left transition-colors duration-150 hover:bg-canvas focus:bg-canvas"
+          >
+            <IconShield width={18} height={18} className="mt-0.5 shrink-0 text-accent" />
+            <span>
+              <span className="block text-sm font-medium text-ink">Permisos de vista</span>
+              <span className="block text-xs text-muted">
+                {user.role === "tecnico"
+                  ? "Qué paneles ven responsables y choferes"
+                  : "Qué paneles ven los choferes de tu empresa"}
+              </span>
+            </span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

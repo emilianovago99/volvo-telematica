@@ -1,0 +1,36 @@
+# Servidor público (Oracle Cloud). Se usa SOLO en el servidor, encima de docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Diferencias con la demo local (ver docs/despliegue-oracle.md):
+#   - El dashboard se publica en 0.0.0.0:443 (y :80 para Let's Encrypt + redirección a HTTPS).
+#   - Keycloak usa deploy/realm-prod.json: contraseña distinta por usuario y 2FA (TOTP) obligatorio.
+#   - El estado de Keycloak (2FA configurados, bloqueos) persiste en un volumen. El realm se importa solo si
+#     aún no existe (--override false): reiniciar NO borra los 2FA de los usuarios.
+
+services:
+  frontend-dashboard:
+    ports: !override
+      - "0.0.0.0:443:8443"
+      - "0.0.0.0:80:8080"
+    volumes:
+      - ./deploy/acme:/var/www/acme:ro,Z
+
+  keycloak:
+    command:
+      - >-
+        export PW_TECNICO="$$(cat /run/secrets/keycloak/pw_tecnico)"
+        PW_RESPONSABLE="$$(cat /run/secrets/keycloak/pw_responsable)"
+        PW_CHOFER="$$(cat /run/secrets/keycloak/pw_chofer)"
+        PW_CHOFER_OTRO="$$(cat /run/secrets/keycloak/pw_chofer-otro)";
+        /opt/keycloak/bin/kc.sh --profile=dev import --file /opt/keycloak/data/import/realm-demo.json --override false
+        && exec /opt/keycloak/bin/kc.sh start-dev
+    # !override reemplaza TODA la lista del compose base: repetir aquí cualquier montaje nuevo de keycloak.
+    volumes: !override
+      - ./deploy/realm-prod.json:/opt/keycloak/data/import/realm-demo.json:ro,Z
+      - ./identity/themes/telematica:/opt/keycloak/themes/telematica:ro,Z
+      - ./secrets/keycloak:/run/secrets/keycloak:ro,Z
+      - keycloak-data:/opt/keycloak/data
+
+volumes:
+  keycloak-data:
