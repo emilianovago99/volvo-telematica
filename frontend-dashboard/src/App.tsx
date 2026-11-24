@@ -85,7 +85,13 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   // Estado por zona del autobús; undefined si la unidad no tiene sensores en esa zona.
   const estados = {
     ac: s && estadoSensor("ac_temp_c", s),
-    wc: s && estadoZona([estadoSensor("wc_nivel_pct", s), estadoSensor("wc_puerta_abierta", s, puertaSeg)]),
+    wc:
+      s &&
+      estadoZona([
+        estadoSensor("wc_nivel_pct", s),
+        estadoSensor("wc_puerta_abierta", s, puertaSeg),
+        estadoSensor("wc_agua_pct", s),
+      ]),
     luz: s && estadoSensor("luz_interior_lux", s),
   };
 

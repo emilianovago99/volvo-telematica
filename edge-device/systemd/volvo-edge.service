@@ -9,6 +9,8 @@ Type=simple
 User=volvo-edge
 Group=volvo-edge
 Environment=EDGE_BUS_ID=VOLVO-9800-01
+# Sensores instalados en esta unidad (catálogo: docs/sensores-configurables.md). Vacío = prototipo.
+Environment=EDGE_SENSORES=ac_temp_c,wc_nivel_pct,wc_puerta_abierta
 Environment=EDGE_BROKER_HOST=telematica.example.com
 EnvironmentFile=-/etc/volvo-edge/edge.env
 WorkingDirectory=/opt/volvo-edge

@@ -36,6 +36,12 @@ cliente** (ACL `pattern write volvo/buses/%u/telemetry`).
 }
 ```
 
+**Sensores (v1.1):** `sensores` es un **catálogo cerrado de 10 sensores opcionales**; cada unidad envía solo los
+que tiene instalados (mínimo uno) y un sensor ausente se **omite** (`null` no es válido). El prototipo envía
+`ac_temp_c`, `wc_nivel_pct` y `wc_puerta_abierta`. Catálogo completo y procedimientos:
+[`docs/sensores-configurables.md`](../../docs/sensores-configurables.md). Vectores de prueba:
+`test-vectors/telemetry_valid.json` (4 sensores) y `test-vectors/telemetry_valid_prototipo.json` (3 sensores).
+
 **Minimización de datos:** no se admiten campos adicionales (`additionalProperties: false`). No hay ubicación GPS,
 identificadores de conductor/pasajeros ni datos del bus CAN.
 

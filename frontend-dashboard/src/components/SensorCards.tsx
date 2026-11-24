@@ -2,13 +2,30 @@ import type { ReactNode } from "react";
 import { formatDuracion } from "../lib/format";
 import { estadoSensor, formatValor, sensoresPresentes, type SensorKey } from "../lib/sensors";
 import type { Sensores } from "../types/telemetry";
-import { IconBulb, IconDoor, IconTank, IconThermo, IconWarning } from "./icons";
+import {
+  IconBulb,
+  IconDoor,
+  IconDroplet,
+  IconExit,
+  IconExtinguisher,
+  IconTank,
+  IconTap,
+  IconThermo,
+  IconWarning,
+  IconWind,
+} from "./icons";
 
 const ICON: Record<SensorKey, ReactNode> = {
   ac_temp_c: <IconThermo />,
   wc_nivel_pct: <IconTank />,
   wc_puerta_abierta: <IconDoor />,
   luz_interior_lux: <IconBulb />,
+  cabina_temp_c: <IconThermo />,
+  cabina_humedad_pct: <IconDroplet />,
+  cabina_co2_ppm: <IconWind />,
+  wc_agua_pct: <IconTap />,
+  extintor_presion_ok: <IconExtinguisher />,
+  salida_emergencia_abierta: <IconExit />,
 };
 
 /** Indicadores de la última lectura (solo los sensores que reporta la unidad), con rango y estado en texto. */

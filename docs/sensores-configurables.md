@@ -12,42 +12,47 @@ conceptos y explica cómo **añadir o quitar** sensores de punta a punta.
 El catálogo es **cerrado** a propósito: el backend rechaza claves desconocidas (`extra="forbid"`) para cumplir
 minimización de datos y que un dispositivo comprometido no pueda inyectar campos arbitrarios.
 
-## Estado actual
+## Catálogo (contrato v1.1)
 
-| Capa | ¿Soporta unidades con sensores distintos? |
+| Clave | Qué mide | Tipo / rango | Atención si… | Prototipo |
+|---|---|---|---|---|
+| `ac_temp_c` | Temperatura en la salida del A/C | número, −40–85 °C | fuera de 16–28 °C | ✅ |
+| `wc_nivel_pct` | Nivel del tanque del sanitario | número, 0–100 % | < 15 % | ✅ |
+| `wc_puerta_abierta` | Puerta del sanitario | booleano | abierta > 10 min | ✅ |
+| `luz_interior_lux` | Iluminación interior | número, 0–100 000 lx | < 50 lx | — |
+| `cabina_temp_c` | Temperatura ambiente de cabina | número, −40–85 °C | fuera de 16–30 °C | — |
+| `cabina_humedad_pct` | Humedad relativa de cabina | número, 0–100 % | fuera de 30–70 % | — |
+| `cabina_co2_ppm` | CO₂ (ventilación) | número, 0–10 000 ppm | > 1200 ppm | — |
+| `wc_agua_pct` | Agua limpia del lavabo | número, 0–100 % | < 15 % | — |
+| `extintor_presion_ok` | Manómetro del extintor en verde | booleano | `false` | — |
+| `salida_emergencia_abierta` | Escotilla de emergencia | booleano | `true` | — |
+
+**El prototipo (Arduino UNO Q) envía solo `ac_temp_c`, `wc_nivel_pct` y `wc_puerta_abierta`.** El resto del
+catálogo está listo de punta a punta (contrato, BD, dashboard y 3D) para cuando se instale el hardware.
+
+## Qué cambió en cada capa
+
+| Capa | Cambio |
 |---|---|
-| Base de datos (`telematica.telemetria`) | ✅ Columnas de sensores ya aceptan `NULL`. |
-| Firma HMAC | ✅ Se calcula sobre el JSON recibido: omitir una clave no rompe la verificación. |
-| Dashboard | ✅ Muestra solo los sensores que reporta cada unidad (tarjetas, pestañas de tendencias, etiquetas y zonas del 3D; sin sensores del sanitario no dibuja la cabina). El modo demo simula una flota mixta para revisarlo. |
-| Contrato (`telemetry.schema.json`, `contracts.py`) | ❌ **Exige los 4 sensores.** Un urbano sin sanitario sería rechazado con `esquema_invalido`. |
-| Dispositivo (`edge-device/volvo_edge/sensors.py`) | ❌ `Lectura` tiene los 4 campos obligatorios. |
-
-## Cambio de contrato propuesto (pendiente, no aplicado)
-
-Toca código de seguridad compartido; debe hacerse en un PR propio revisado por Backend y Edge.
-
-1. **`shared/contracts/telemetry.schema.json`** — en `sensores`: quitar `"required"` y añadir `"minProperties": 1`
-   (se mantiene `"additionalProperties": false`). Añadir un vector de prueba con un subconjunto de sensores.
-2. **`backend-api/app/contracts.py`** — campos de `Sensores` opcionales (`... | None = None`) y un
-   `model_validator` que exija al menos uno. Al difundir por `/ws/live`, serializar con `exclude_none=True`.
-3. **`edge-device/volvo_edge/sensors.py`** — campos de `Lectura` opcionales; `as_payload()` omite los `None`.
-   La lista de sensores habilitados se lee de la configuración del dispositivo, p. ej.
-   `/etc/volvo-edge/sensores.toml`:
-   ```toml
-   habilitados = ["ac_temp_c", "luz_interior_lux"]   # urbano sin sanitario
-   ```
-4. **`backend-api/app/alerts/rules.py`** — evaluar cada regla solo si su sensor viene en la lectura.
+| Contrato (`shared/contracts/telemetry.schema.json`) | `sensores` sin `required`, con `minProperties: 1`; sigue `additionalProperties: false`. Vector nuevo `telemetry_valid_prototipo.json` (3 sensores, firmado). |
+| Backend (`app/contracts.py`) | Campos opcionales; rechaza lectura vacía, `null` explícito y claves fuera del catálogo (`esquema_invalido`). `Sensores.instalados()` devuelve solo los presentes. La difusión por `/ws/live` omite los ausentes (`exclude_none`). |
+| Alertas (`app/alerts/rules.py`) | Umbrales de los sensores nuevos. Las reglas siguen pendientes (TODO del equipo Backend); cada una debe evaluarse solo si su sensor viene en la lectura. |
+| Base de datos (`01_schema.sql`) | 6 columnas nuevas, todas con `CHECK` de rango y admitiendo `NULL`. **Requiere recrear el volumen de PostgreSQL** (`docker compose down -v`), porque es un script de inicialización y no una migración. |
+| Dispositivo (`volvo_edge/sensors.py`) | `CATALOGO`, `PROTOTIPO` y `EDGE_SENSORES`; `Lectura` con campos opcionales; el simulador genera solo los habilitados. Una clave desconocida impide arrancar. |
+| Dashboard | Catálogo guiado por datos en `lib/sensors.ts`; tarjetas, tendencias (booleanos como escalón) y 3D (cabina, extintor, escotilla) solo para lo que reporta cada unidad. |
+| Pruebas | `backend-api/tests/test_sensores.py` y `edge-device/tests/test_sensors.py` (incluye que el catálogo del edge coincida con el contrato). |
 
 ## Procedimientos
 
 ### Quitar un sensor de una unidad
-1. En el dispositivo, quitarlo de `habilitados` y reiniciar el servicio (`systemctl restart volvo-edge`).
+1. En el dispositivo, quitarlo de `EDGE_SENSORES` (unit de systemd) y reiniciar el servicio
+   (`systemctl daemon-reload && systemctl restart volvo-edge`).
 2. Listo: la lectura deja de incluir la clave, la BD guarda `NULL` y el dashboard oculta su tarjeta, su pestaña
    de tendencias y su etiqueta en el 3D.
 
 ### Añadir a una unidad un sensor que ya existe en el catálogo
 1. Instalar el hardware (sin conexión al CAN/OBD) y su lectura en el MCU.
-2. Añadirlo a `habilitados` en el dispositivo y reiniciar el servicio. No requiere cambios de código.
+2. Añadirlo a `EDGE_SENSORES` en el dispositivo y reiniciar el servicio. No requiere cambios de código.
 
 ### Añadir un **tipo** de sensor nuevo al catálogo
 Checklist del PR (todo en el mismo PR para que contrato, backend y dashboard no se desincronicen):
@@ -56,10 +61,10 @@ Checklist del PR (todo en el mismo PR para que contrato, backend y dashboard no 
 - [ ] `backend-api/app/contracts.py`: campo opcional con el mismo rango.
 - [ ] `database/init/` (migración): `ALTER TABLE telematica.telemetria ADD COLUMN <clave> <tipo> CHECK (...)`.
 - [ ] `backend-api/app/alerts/rules.py`: umbral y regla de alerta.
-- [ ] `edge-device/volvo_edge/sensors.py`: campo en `Lectura` y lectura desde el MCU.
+- [ ] `edge-device/volvo_edge/sensors.py`: clave en `CATALOGO`, campo en `Lectura` y lectura desde el MCU.
 - [ ] `frontend-dashboard/src/types/telemetry.ts`: campo opcional en `Sensores`.
-- [ ] `frontend-dashboard/src/lib/sensors.ts`: entrada en `SENSORS` (etiqueta, unidad, rango, límites),
-      umbral en `THRESHOLDS`, y casos en `estadoSensor` / `formatValor`.
+- [ ] `frontend-dashboard/src/lib/sensors.ts`: umbral en `THRESHOLDS` y una entrada en `SENSORS`
+      (etiqueta, zona, tipo, unidad o textos, rango, límites y regla `atencion`).
 - [ ] `frontend-dashboard/src/components/SensorCards.tsx`: ícono del sensor.
 - [ ] `frontend-dashboard/src/components/BusTwin3D.tsx`: zona/etiqueta en el modelo (posición en metros).
 - [ ] `docs/`: contrato, modelo de amenazas si el dato es sensible, y este documento.

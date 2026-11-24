@@ -23,6 +23,19 @@ EDGE_CRED_DIR=../secrets/devices/VOLVO-9800-01 EDGE_STATE_DIR=./state \
 EDGE_BROKER_HOST=localhost python -m volvo_edge.publisher
 ```
 
+### Sensores instalados (`EDGE_SENSORES`)
+
+Cada unidad envía **solo** los sensores que tiene instalados. Se configuran con una lista separada por comas
+de claves del catálogo (`volvo_edge/sensors.py` → `CATALOGO`, ver `docs/sensores-configurables.md`):
+
+```bash
+EDGE_SENSORES=ac_temp_c,wc_nivel_pct,wc_puerta_abierta   # prototipo (valor por defecto si se omite)
+EDGE_SENSORES=ac_temp_c,luz_interior_lux,cabina_co2_ppm   # p. ej. urbano sin sanitario
+```
+
+Una clave fuera del catálogo hace que el servicio **no arranque** (mejor fallar al inicio que publicar
+mensajes que el backend rechazará como `esquema_invalido`).
+
 ## Pendiente (equipo Edge)
 
 - `McuBridgeSensors`: lectura real desde el MCU STM32.
