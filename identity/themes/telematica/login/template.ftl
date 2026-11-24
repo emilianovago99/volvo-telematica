@@ -1,4 +1,5 @@
-<#-- Copia de keycloak.v2/login/template.ftl (Keycloak 26.0.7) sin el cambio automático a modo oscuro.
+<#-- Copia de keycloak.v2/login/template.ftl (Keycloak 26.0.7) sin el cambio automático a modo oscuro
+     y con el panel de presentación (.tc-hero).
      Al actualizar Keycloak, volver a copiar la plantilla y quitar de nuevo ese bloque. -->
 <#import "field.ftl" as field>
 <#import "footer.ftl" as loginFooter>
@@ -80,6 +81,38 @@
 </head>
 
 <body id="keycloak-bg" class="${properties.kcBodyClass!}">
+
+<#-- Tema telematica: panel de presentación con el autobús del gemelo digital (render estático del
+     modelo 3D del dashboard; no carga three.js en el login). El movimiento es solo CSS (ciudad, carril y
+     suspensión), se puede pausar y se apaga con "reducir movimiento". Decorativo: el formulario no depende de él. -->
+<div class="tc-layout">
+<aside class="tc-hero">
+  <div class="tc-hero__text">
+    <p class="tc-hero__eyebrow">${msg("tcHeroEyebrow")}</p>
+    <p class="tc-hero__title">${msg("tcHeroTitle")}</p>
+    <p class="tc-hero__lead">${msg("tcHeroLead")}</p>
+    <ul class="tc-hero__chips">
+      <li>${msg("tcHeroChip1")}</li>
+      <li>${msg("tcHeroChip2")}</li>
+      <li>${msg("tcHeroChip3")}</li>
+    </ul>
+  </div>
+  <div class="tc-hero__scene" aria-hidden="true">
+    <div class="tc-hero__city"></div>
+    <div class="tc-hero__lanes"></div>
+  </div>
+  <div class="tc-hero__stage" aria-hidden="true">
+    <div class="tc-hero__vehicle">
+      <img class="tc-hero__bus" src="${url.resourcesPath}/img/autobus.png" alt="" width="1200" height="585" decoding="async">
+    </div>
+  </div>
+  <p class="tc-hero__status" role="status" aria-live="polite" data-texto="${msg("tcHeroEntrando")}" data-boton="${msg("tcEntrando")}"></p>
+  <button type="button" class="tc-hero__pause" aria-pressed="false"
+          data-pausar="${msg("tcHeroPausar")}" data-reanudar="${msg("tcHeroReanudar")}">
+    <span class="tc-hero__pause-icon" aria-hidden="true"></span>
+    <span class="tc-hero__pause-text">${msg("tcHeroPausar")}</span>
+  </button>
+</aside>
 
 <div class="${properties.kcLogin!}">
   <div class="${properties.kcLoginContainer!}">
@@ -202,6 +235,7 @@
 
     <@loginFooter.content/>
   </div>
+</div>
 </div>
 </body>
 </html>

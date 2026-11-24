@@ -103,7 +103,13 @@ los usuarios. Los cambios en grupos se reflejan en nuevas sesiones.
 
 La pantalla de inicio de sesión de Keycloak usa el tema `identity/themes/telematica` (misma identidad visual que
 el dashboard, en español). Keycloak corre en modo desarrollo sin caché de temas, así que los cambios de CSS o de
-textos se ven al recargar la página; solo cambiar `loginTheme` u otros ajustes del realm requiere recrearlo. Si un
+textos se ven al recargar la página. El panel de la izquierda usa `resources/img/autobus.png`, un render estático
+del gemelo digital 3D (librea `generica`, sin colores de estado, con pasajeros agregados solo para ese render) para
+no cargar three.js en el login; si cambia el modelo, vuelve a renderizarlo con fondo transparente y recórtalo. La
+sensación de movimiento (ciudad, carril y suspensión) es solo CSS, tiene botón de pausa y se desactiva con
+"reducir movimiento". Al pulsar "Entrar", el autobús arranca y sale del panel y el formulario se envía al terminar
+la animación (≈ 1 s, `resources/js/hero.js`); con la animación pausada o "reducir movimiento" se envía de
+inmediato. Si Keycloak responde con un error, la escena aparece detenida hasta que el usuario vuelve a escribir; solo cambiar `loginTheme` u otros ajustes del realm requiere recrearlo. Si un
 inicio de sesión es rechazado, el backend regresa a `/?error=<código>` (`cancelado`, `sesion_vencida`, `sin_rol`,
 `sin_unidad`, `no_autorizado`) y el dashboard muestra el mensaje correspondiente. No se ofrece interfaz de administración
 en esta demo.
