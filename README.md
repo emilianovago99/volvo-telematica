@@ -57,6 +57,7 @@ Guía completa (Docker, simulador de autobús, dashboard y pruebas de ataque): *
 | Contrato de datos | [shared/contracts/README.md](shared/contracts/README.md) |
 | Backlog inicial | [docs/backlog-inicial.md](docs/backlog-inicial.md) |
 | Design system (UI) | [docs/design-system.md](docs/design-system.md) |
+| Sensores configurables por unidad | [docs/sensores-configurables.md](docs/sensores-configurables.md) |
 
 Para contribuir, lee [CONTRIBUTING.md](CONTRIBUTING.md) y [SECURITY.md](SECURITY.md).
 

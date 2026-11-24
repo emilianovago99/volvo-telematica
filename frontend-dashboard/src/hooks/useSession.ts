@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { DEMO_FLEET, DEMO_SIN_DATOS } from "./useDemoTelemetry";
 
 // Sesión del operador (Keycloak → backend /api/auth). Ver backend-api/app/api/auth.py.
 export type Role = "tecnico" | "responsable" | "chofer";
@@ -72,7 +73,11 @@ export function useSession() {
 }
 
 /** Sesión ficticia para el modo demo de desarrollo (sin backend ni Keycloak). */
-const DEMO_USER: User = { username: "demo", role: "tecnico", buses: ["VOLVO-9800-01", "VOLVO-9800-02"] };
+const DEMO_USER: User = {
+  username: "demo",
+  role: "tecnico",
+  buses: [...DEMO_FLEET.map((b) => b.id), DEMO_SIN_DATOS],
+};
 export function useDemoSession() {
   return { user: DEMO_USER as User | null, status: "ready" as SessionStatus, logout: async () => {} };
 }

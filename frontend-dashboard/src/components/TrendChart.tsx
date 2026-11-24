@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { formatHora, formatHoraCorta } from "../lib/format";
-import { SENSORS, type SensorKey } from "../lib/sensors";
+import { SENSORS, tieneSensor, type SensorKey } from "../lib/sensors";
 import type { TelemetryEvent } from "../types/telemetry";
 
 // Valores literales (espejo de index.css): los atributos SVG de Recharts no siempre resuelven var().
@@ -9,14 +9,22 @@ const C = { line: "#e3e6ea", subtle: "#5f6774", accent: "#0b6b7d", warn: "#8a570
 const AXIS = { fontSize: 12, fill: C.subtle };
 
 export function TrendChart({ history }: { history: TelemetryEvent[] }) {
-  const [key, setKey] = useState<SensorKey>("ac_temp_c");
-  const meta = SENSORS.find((s) => s.key === key)!;
+  // Solo se ofrecen las variables que la unidad ha reportado en la ventana.
+  const disponibles = SENSORS.filter((m) => history.some((t) => tieneSensor(t.sensores, m.key)));
+  const [elegido, setKey] = useState<SensorKey>("ac_temp_c");
+  const meta = disponibles.find((m) => m.key === elegido) ?? disponibles[0];
+  if (!meta) {
+    return <p className="grid h-64 place-items-center text-sm text-muted">Esperando datos de esta unidad…</p>;
+  }
+  const key = meta.key;
   const esPuerta = key === "wc_puerta_abierta";
 
-  const data = history.map((t) => ({
-    t: Date.parse(t.timestamp),
-    v: esPuerta ? (t.sensores.wc_puerta_abierta ? 1 : 0) : (t.sensores[key] as number),
-  }));
+  const data = history
+    .filter((t) => tieneSensor(t.sensores, key))
+    .map((t) => ({
+      t: Date.parse(t.timestamp),
+      v: esPuerta ? (t.sensores.wc_puerta_abierta ? 1 : 0) : Number(t.sensores[key]),
+    }));
 
   // Alternativa textual de la gráfica (y lectura rápida para todos): actual, mínimo y máximo.
   const valores = data.map((d) => d.v);
@@ -36,7 +44,7 @@ export function TrendChart({ history }: { history: TelemetryEvent[] }) {
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div role="group" aria-label="Variable a graficar" className="inline-flex flex-wrap gap-1 rounded-md bg-canvas p-1">
-          {SENSORS.map((s) => (
+          {disponibles.map((s) => (
             <button
               key={s.key}
               aria-pressed={s.key === key}

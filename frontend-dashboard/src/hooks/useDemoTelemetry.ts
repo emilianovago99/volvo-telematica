@@ -1,16 +1,44 @@
 import { useEffect, useState } from "react";
-import type { AlertEvent, SecurityEvent, TelemetryEvent } from "../types/telemetry";
+import type { SensorKey } from "../lib/sensors";
+import type { AlertEvent, SecurityEvent, Sensores, TelemetryEvent } from "../types/telemetry";
 import type { ConnectionState } from "./useLiveTelemetry";
 
 // Datos simulados SOLO para desarrollo de UI sin backend: `npm run dev` y abrir /?demo
 // Misma forma de retorno que useLiveTelemetry.
+//
+// Flota de ejemplo con configuraciones distintas de sensores (ver docs/sensores-configurables.md):
+interface DemoBus {
+  id: string;
+  sensores: SensorKey[]; // sensores instalados en esa unidad
+  acBase: number; // temperatura alrededor de la cual oscila el A/C
+  silencioTras?: number; // deja de transmitir tras N ciclos (simula pérdida de conexión)
+}
 
-const BUSES = ["VOLVO-9800-01", "VOLVO-9800-02"]; // mismas unidades que backend-api/config/assignments.json
-const MAX = 300;
+const TODOS: SensorKey[] = ["ac_temp_c", "wc_nivel_pct", "wc_puerta_abierta", "luz_interior_lux"];
+const SIN_WC: SensorKey[] = ["ac_temp_c", "luz_interior_lux"];
+
+export const DEMO_FLEET: DemoBus[] = [
+  { id: "VOLVO-9800-01", sensores: TODOS, acBase: 22 }, // foráneo con sanitario
+  { id: "VOLVO-9800-02", sensores: TODOS, acBase: 23 },
+  { id: "VOLVO-7900-03", sensores: SIN_WC, acBase: 21 }, // urbano: sin sanitario
+  { id: "VOLVO-9700-04", sensores: TODOS, acBase: 29.5 }, // A/C con falla: sobre el rango
+  { id: "VOLVO-7900-05", sensores: ["luz_interior_lux"], acBase: 22, silencioTras: 12 }, // solo luz; se desconecta
+];
+/** Unidad asignada que nunca envía datos (instalación pendiente). */
+export const DEMO_SIN_DATOS = "VOLVO-9800-06";
+
+const MAX = 600;
 const ATAQUES = ["firma_invalida", "replay_seq", "fuera_de_ventana", "replay_nonce"];
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const walk = (v: number, step: number, lo: number, hi: number) => clamp(v + (Math.random() - 0.5) * step, lo, hi);
+
+interface Estado {
+  ac: number;
+  nivel: number;
+  puerta: boolean;
+  lux: number;
+}
 
 export function useDemoTelemetry() {
   const [telemetry, setTelemetry] = useState<TelemetryEvent[]>([]);
@@ -19,27 +47,41 @@ export function useDemoTelemetry() {
   const [accepted, setAccepted] = useState(0);
 
   useEffect(() => {
+    let ciclo = 0;
     const seq: Record<string, number> = {};
-    const s = Object.fromEntries(
-      BUSES.map((b) => [b, { ac_temp_c: 22, wc_nivel_pct: 60, wc_puerta_abierta: false, luz_interior_lux: 320 }]),
+    const st: Record<string, Estado> = Object.fromEntries(
+      DEMO_FLEET.map((b) => [b.id, { ac: b.acBase, nivel: 40 + Math.random() * 50, puerta: false, lux: 320 }]),
     );
 
     const tick = () => {
+      ciclo++;
       const now = new Date().toISOString();
-      const batch: TelemetryEvent[] = BUSES.map((bus_id) => {
-        const p = s[bus_id];
-        p.ac_temp_c = walk(p.ac_temp_c, 1.2, 14, 31);
-        p.wc_nivel_pct = clamp(p.wc_nivel_pct - Math.random() * 0.4, 5, 100);
-        if (Math.random() < 0.08) p.wc_puerta_abierta = !p.wc_puerta_abierta;
-        p.luz_interior_lux = walk(p.luz_interior_lux, 40, 20, 600);
-        seq[bus_id] = (seq[bus_id] ?? 0) + 1;
-        return { bus_id, seq: seq[bus_id], timestamp: now, received_at: now, sensores: { ...p } };
-      });
+      const batch: TelemetryEvent[] = [];
+
+      for (const bus of DEMO_FLEET) {
+        if (bus.silencioTras !== undefined && ciclo > bus.silencioTras) continue;
+        const p = st[bus.id];
+        p.ac = walk(p.ac, 1.0, bus.acBase - 3, bus.acBase + 3);
+        p.nivel = clamp(p.nivel - Math.random() * 0.5, 5, 100);
+        if (Math.random() < 0.08) p.puerta = !p.puerta;
+        p.lux = walk(p.lux, 40, 20, 600);
+
+        // Solo se incluyen los sensores instalados en esa unidad.
+        const sensores: Sensores = {};
+        if (bus.sensores.includes("ac_temp_c")) sensores.ac_temp_c = Number(p.ac.toFixed(1));
+        if (bus.sensores.includes("wc_nivel_pct")) sensores.wc_nivel_pct = Number(p.nivel.toFixed(1));
+        if (bus.sensores.includes("wc_puerta_abierta")) sensores.wc_puerta_abierta = p.puerta;
+        if (bus.sensores.includes("luz_interior_lux")) sensores.luz_interior_lux = Math.round(p.lux);
+
+        seq[bus.id] = (seq[bus.id] ?? 0) + 1;
+        batch.push({ bus_id: bus.id, seq: seq[bus.id], timestamp: now, received_at: now, sensores });
+      }
+
       setTelemetry((prev) => [...prev, ...batch].slice(-MAX));
       setAccepted((n) => n + batch.length);
 
-      const hot = batch.find((t) => t.sensores.ac_temp_c > 28);
-      if (hot && Math.random() < 0.3) {
+      const hot = batch.find((t) => (t.sensores.ac_temp_c ?? 0) > 28);
+      if (hot && Math.random() < 0.25) {
         setAlerts((prev) =>
           [
             {
@@ -48,24 +90,25 @@ export function useDemoTelemetry() {
               tipo: "ac_temp_alta",
               severidad: "advertencia" as const,
               mensaje: "Temperatura de cabina sobre el rango",
-              valor: Number(hot.sensores.ac_temp_c.toFixed(1)),
+              valor: hot.sensores.ac_temp_c ?? null,
               creada_en: now,
             },
             ...prev,
           ].slice(0, MAX),
         );
       }
-      if (Math.random() < 0.06) {
+      if (Math.random() < 0.05) {
         const tipo = ATAQUES[Math.floor(Math.random() * ATAQUES.length)];
+        const victima = DEMO_FLEET[Math.floor(Math.random() * DEMO_FLEET.length)].id;
         setSecurityEvents((prev) =>
           [
             {
               tipo,
               severidad: tipo === "firma_invalida" ? ("critica" as const) : ("advertencia" as const),
-              bus_id: BUSES[0],
-              topico: `volvo/buses/${BUSES[0]}/telemetry`,
+              bus_id: victima,
+              topico: `volvo/buses/${victima}/telemetry`,
               ocurrido_en: now,
-              detalle: { seq: seq[BUSES[0]], origen: "simulador" },
+              detalle: { seq: seq[victima] ?? 0, origen: "simulador" },
             },
             ...prev,
           ].slice(0, MAX),

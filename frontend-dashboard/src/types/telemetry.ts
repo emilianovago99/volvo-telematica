@@ -3,11 +3,16 @@
 
 export type Severidad = "info" | "advertencia" | "critica";
 
+/**
+ * Lectura de sensores. Cada autobús puede tener instalado solo un subconjunto del catálogo
+ * (p. ej. un urbano sin sanitario): un sensor ausente llega omitido o como null.
+ * Ver docs/sensores-configurables.md.
+ */
 export interface Sensores {
-  ac_temp_c: number;
-  wc_nivel_pct: number;
-  wc_puerta_abierta: boolean;
-  luz_interior_lux: number;
+  ac_temp_c?: number | null;
+  wc_nivel_pct?: number | null;
+  wc_puerta_abierta?: boolean | null;
+  luz_interior_lux?: number | null;
 }
 
 export interface TelemetryEvent {

@@ -1,9 +1,9 @@
 import { ContactShadows, Html, OrbitControls, RoundedBox, useTexture } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Suspense, useEffect, useRef, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, type MutableRefObject, type ReactNode } from "react";
 import { SRGBColorSpace, Vector3 } from "three";
 import logoUrl from "../assets/gatos-negros.jpg";
-import { THRESHOLDS, type Estado } from "../lib/sensors";
+import { THRESHOLDS, tieneSensor, type Estado } from "../lib/sensors";
 import type { Sensores } from "../types/telemetry";
 
 /**
@@ -17,6 +17,13 @@ import type { Sensores } from "../types/telemetry";
  */
 
 export type TwinView = "exterior" | "interior";
+/** Controles imperativos de la cámara, para los botones fuera del lienzo. */
+export interface TwinApi {
+  zoom: (factor: number) => void; // < 1 acerca, > 1 aleja
+  reset: () => void; // vuelve al encuadre de la vista actual
+}
+const MIN_DIST = 5;
+const MAX_DIST = 28;
 type V3 = [number, number, number];
 type Range = [number, number];
 
@@ -312,8 +319,10 @@ function Pole({ x, z }: { x: number; z: number }) {
 
 function Cabin({ sensores, wc }: { sensores?: Sensores; wc: Estado | undefined }) {
   const abierta = sensores?.wc_puerta_abierta ?? false;
-  const nivel = sensores ? Math.min(100, Math.max(0, sensores.wc_nivel_pct)) / 100 : 0;
-  const nivelBajo = sensores ? sensores.wc_nivel_pct < THRESHOLDS.wc_nivel_min_pct : false;
+  const pct = sensores?.wc_nivel_pct;
+  const conTanque = pct != null; // el tubo de nivel solo existe si el sensor está instalado
+  const nivel = pct == null ? 0 : Math.min(100, Math.max(0, pct)) / 100;
+  const nivelBajo = pct != null && pct < THRESHOLDS.wc_nivel_min_pct;
   const h = 2.55 - Y.floor;
   const x0 = -HALF_L + 0.08;
   const x1 = -4.5;
@@ -335,6 +344,7 @@ function Cabin({ sensores, wc }: { sensores?: Sensores; wc: Estado | undefined }
       {/* Inodoro */}
       <B p={[-5.5, Y.floor + 0.22, -0.8]} s={[0.5, 0.44, 0.38]} color="#ffffff" rough={0.3} />
       {/* Indicador del nivel del tanque (tubo translúcido con llenado) */}
+      {conTanque && (
       <group position={[-5.6, Y.floor + 0.6, zAisle + 0.06]}>
         <mesh position={[0, tubeH / 2, 0]}>
           <cylinderGeometry args={[0.075, 0.075, tubeH, 20]} />
@@ -351,6 +361,7 @@ function Cabin({ sensores, wc }: { sensores?: Sensores; wc: Estado | undefined }
           </mesh>
         )}
       </group>
+      )}
     </group>
   );
 }
@@ -366,7 +377,9 @@ function Interior({
 }) {
   // Intensidad de las luminarias proporcional a la lectura de luz (0–400 lx → tenue–plena).
   const lux = sensores?.luz_interior_lux;
-  const light = lux === undefined ? 0.15 : Math.min(1.6, Math.max(0.05, lux / 250));
+  const light = lux == null ? 0.15 : Math.min(1.6, Math.max(0.05, lux / 250));
+  // Unidad sin sensores del sanitario (p. ej. urbano sin WC): no se dibuja la cabina y hay más asientos.
+  const conSanitario = tieneSensor(sensores, "wc_nivel_pct") || tieneSensor(sensores, "wc_puerta_abierta");
   return (
     <group>
       {/* Chasis bajo el piso y piso */}
@@ -398,7 +411,11 @@ function Interior({
         </mesh>
       ))}
 
-      <Cabin sensores={sensores} wc={estados.wc} />
+      {conSanitario ? (
+        <Cabin sensores={sensores} wc={estados.wc} />
+      ) : (
+        [-4.75, -5.55].map((x) => [-0.97, -0.52].map((z) => <Seat key={`t${x}${z}`} x={x} z={z} />))
+      )}
 
       {/* Ductos de A/C con difusores coloreados por estado */}
       {[-0.98, 0.98].map((z) => (
@@ -438,7 +455,15 @@ function Tag({ position, estado, children }: { position: V3; estado: Estado | un
 }
 
 /** Lleva la cámara suavemente a la vista elegida (o de golpe con "reducir movimiento"). */
-function CameraRig({ view, reducedMotion }: { view: TwinView; reducedMotion: boolean }) {
+function CameraRig({
+  view,
+  reducedMotion,
+  apiRef,
+}: {
+  view: TwinView;
+  reducedMotion: boolean;
+  apiRef?: MutableRefObject<TwinApi | null>;
+}) {
   const camera = useThree((s) => s.camera);
   const controls = useThree((s) => s.controls) as unknown as { target: Vector3; update: () => void } | null;
   const goal = useRef<(typeof CAMERA)[TwinView] | null>(null);
@@ -454,6 +479,33 @@ function CameraRig({ view, reducedMotion }: { view: TwinView; reducedMotion: boo
       goal.current = preset;
     }
   }, [view, reducedMotion, camera, controls]);
+
+  useEffect(() => {
+    if (!apiRef) return;
+    apiRef.current = {
+      zoom: (factor) => {
+        if (!controls) return;
+        goal.current = null;
+        const offset = camera.position.clone().sub(controls.target);
+        const dist = Math.min(MAX_DIST, Math.max(MIN_DIST, offset.length() * factor));
+        camera.position.copy(controls.target).add(offset.setLength(dist));
+        controls.update();
+      },
+      reset: () => {
+        const preset = CAMERA[view];
+        if (reducedMotion && controls) {
+          camera.position.copy(preset.pos);
+          controls.target.copy(preset.look);
+          controls.update();
+        } else {
+          goal.current = preset;
+        }
+      },
+    };
+    return () => {
+      apiRef.current = null;
+    };
+  }, [apiRef, view, reducedMotion, camera, controls]);
 
   useFrame((_, dt) => {
     const g = goal.current;
@@ -474,6 +526,8 @@ export function BusTwin3D({
   view,
   rotate,
   reducedMotion,
+  wheelZoom = false,
+  apiRef,
   className = "h-80 w-full",
 }: {
   sensores?: Sensores;
@@ -481,6 +535,9 @@ export function BusTwin3D({
   view: TwinView;
   rotate: boolean;
   reducedMotion: boolean;
+  /** Zoom con rueda/pellizco. Solo en pantalla completa, para no atrapar el scroll de la página. */
+  wheelZoom?: boolean;
+  apiRef?: MutableRefObject<TwinApi | null>;
   className?: string;
 }) {
   const interior = view === "interior";
@@ -488,7 +545,9 @@ export function BusTwin3D({
   // WebGL no es legible por lectores de pantalla: el contenedor describe el mismo estado en texto.
   const descripcion =
     `Modelo 3D del autobús, vista ${view}. Aire acondicionado: ${stateText(estados.ac)}. ` +
-    `Sanitario: ${stateText(estados.wc)}, puerta ${abierta ? "abierta" : "cerrada"}. ` +
+    (tieneSensor(sensores, "wc_puerta_abierta") || tieneSensor(sensores, "wc_nivel_pct")
+      ? `Sanitario: ${stateText(estados.wc)}, puerta ${abierta ? "abierta" : "cerrada"}. `
+      : "") +
     `Iluminación interior: ${stateText(estados.luz)}.`;
 
   return (
@@ -509,30 +568,37 @@ export function BusTwin3D({
         </Suspense>
         <Interior sensores={sensores} estados={estados} view={view} />
 
-        {sensores && (
-          <>
-            <Tag position={interior ? [0, 3.4, -0.98] : [0.6, 4.0, 0]} estado={estados.ac}>
-              A/C {sensores.ac_temp_c.toFixed(1)} °C
-            </Tag>
-            <Tag position={interior ? [-5.2, 3.0, -0.6] : [-5.0, 3.6, -0.6]} estado={estados.wc}>
-              Sanitario {Math.round(sensores.wc_nivel_pct)} % · {abierta ? "abierta" : "cerrada"}
-            </Tag>
-            <Tag position={interior ? [2.8, 3.4, 0.45] : [3.6, 3.6, 0]} estado={estados.luz}>
-              Luz {Math.round(sensores.luz_interior_lux)} lx
-            </Tag>
-          </>
+        {/* Una etiqueta por zona, solo si la unidad tiene ese sensor instalado */}
+        {sensores?.ac_temp_c != null && (
+          <Tag position={interior ? [0, 3.4, -0.98] : [0.6, 4.0, 0]} estado={estados.ac}>
+            A/C {sensores.ac_temp_c.toFixed(1)} °C
+          </Tag>
+        )}
+        {sensores && (sensores.wc_nivel_pct != null || sensores.wc_puerta_abierta != null) && (
+          <Tag position={interior ? [-5.2, 3.0, -0.6] : [-5.0, 3.6, -0.6]} estado={estados.wc}>
+            Sanitario
+            {sensores.wc_nivel_pct != null && ` ${Math.round(sensores.wc_nivel_pct)} %`}
+            {sensores.wc_puerta_abierta != null && ` · ${abierta ? "abierta" : "cerrada"}`}
+          </Tag>
+        )}
+        {sensores?.luz_interior_lux != null && (
+          <Tag position={interior ? [2.8, 3.4, 0.45] : [3.6, 3.6, 0]} estado={estados.luz}>
+            Luz {Math.round(sensores.luz_interior_lux)} lx
+          </Tag>
         )}
 
         <ContactShadows position={[0, 0, 0]} scale={22} blur={2.4} opacity={0.35} far={3.5} resolution={512} />
         <OrbitControls
           makeDefault
           enablePan={false}
-          enableZoom={false}
+          enableZoom={wheelZoom}
+          minDistance={MIN_DIST}
+          maxDistance={MAX_DIST}
           maxPolarAngle={Math.PI / 2.05}
           autoRotate={rotate && !reducedMotion && !interior}
           autoRotateSpeed={0.5}
         />
-        <CameraRig view={view} reducedMotion={reducedMotion} />
+        <CameraRig view={view} reducedMotion={reducedMotion} apiRef={apiRef} />
       </Canvas>
     </div>
   );

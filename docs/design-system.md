@@ -77,8 +77,13 @@ Modelo procedural (sin archivos externos; el CSP solo permite recursos propios) 
 - **Interior** (sin techo ni costado derecho): asientos, puesto de conducción, tubos y pasamanos, cabina del
   sanitario con **puerta que se abre** según el sensor y **tubo de nivel** del tanque, ductos de A/C con
   difusores por estado y **luminarias cuya intensidad sigue la lectura de lux**.
-- Etiquetas flotantes con el valor y el estado en texto. La cámara transita entre vistas (salto directo con
-  *reducir movimiento*). Sin zoom con la rueda para no atrapar el scroll de la página.
+- Etiquetas flotantes con el valor y el estado en texto, **solo para los sensores que tiene la unidad**; sin
+  sensores del sanitario no se dibuja la cabina (ver `docs/sensores-configurables.md`).
+- La cámara transita entre vistas (salto directo con *reducir movimiento*).
+- **Zoom** con botones +/− y **restablecer vista** siempre disponibles. La rueda/pellizco solo hace zoom en
+  **pantalla completa**, para no atrapar el scroll de la página.
+- **Pantalla completa** con la API Fullscreen (Esc para salir); si el navegador no la permite, el panel se
+  expande sobre la página.
 
 ## Reglas de interacción y accesibilidad
 
