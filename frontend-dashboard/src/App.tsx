@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EmpresaEditor, EmpresaSwitcher, EmpresaTag, type EmpresaItem } from "./components/EmpresaSwitcher";
 import { PermisosDialog } from "./components/PermisosDialog";
+import { AuditLog } from "./components/AuditLog";
 import { horasDe, renderFlota, renderUnidad } from "./components/dashboard/paneles";
 import { WidgetGrid } from "./components/dashboard/WidgetGrid";
 import { AlertToasts } from "./components/Notifications";
@@ -80,6 +81,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   const empresas = empresasApi.empresas;
   const [editandoEmpresa, setEditandoEmpresa] = useState(false);
   const [permisosAbierto, setPermisosAbierto] = useState(false);
+  const [vista, setVista] = useState<"dashboard" | "auditoria">("dashboard");
   const empresaDe = (busId: string) => empresas.find((e) => e.buses.includes(busId));
 
   // Historial por unidad (ventana de tendencias).
@@ -235,6 +237,20 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
       )}
 
       <main id="contenido" tabIndex={-1} className="mx-auto max-w-7xl space-y-6 px-4 py-6 outline-none sm:px-6 sm:py-8">
+        {tecnico && (
+          <nav aria-label="Secciones" className="flex gap-2 border-b border-line">
+            <button onClick={() => setVista("dashboard")} aria-current={vista === "dashboard" ? "page" : undefined}
+              className={`px-4 py-2 text-sm font-medium ${vista === "dashboard" ? "border-b-2 border-accent text-accent" : "text-muted"}`}>
+              Dashboard
+            </button>
+            <button onClick={() => setVista("auditoria")} aria-current={vista === "auditoria" ? "page" : undefined}
+              className={`px-4 py-2 text-sm font-medium ${vista === "auditoria" ? "border-b-2 border-accent text-accent" : "text-muted"}`}>
+              Auditoría
+            </button>
+          </nav>
+        )}
+        {tecnico && vista === "auditoria" ? <AuditLog remoto={remoto} /> : (
+        <>
         <div className="space-y-4">
           {tecnico && !enEmpresas && (
             <nav aria-label="Ruta de navegación">
@@ -371,6 +387,8 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
               })
             }
           />
+        )}
+        </>
         )}
       </main>
     </div>

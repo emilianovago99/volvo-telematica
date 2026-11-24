@@ -10,6 +10,7 @@ import jwt
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
+from app.db.audit import insert_audit
 from app.security import permisos
 from app.security.auth import AuthService, LoginError, LoginErrorCode
 
@@ -58,6 +59,11 @@ async def callback(request: Request, state: str = "", code: str = "", error: str
     except (httpx.HTTPError, jwt.InvalidTokenError, ValueError, KeyError, TypeError) as exc:
         logger.warning("Inicio de sesión rechazado: %s", type(exc).__name__)
         return _login_failed("no_autorizado")
+    session = auth.session(token)
+    if session is None:
+        raise HTTPException(status_code=403, detail="Sesión vencida")
+    request.state.audit_event.principal = session.principal
+    request.state.audit_login_token = token
     response = RedirectResponse("/", status_code=303)
     response.delete_cookie(
         "volvo_login_state", path="/api/auth/callback", secure=True, httponly=True, samesite="lax",
@@ -100,6 +106,13 @@ async def logout(request: Request) -> Response:
     auth: AuthService = request.app.state.auth
     if request.headers.get("origin") != auth.settings.public_origin:
         raise HTTPException(status_code=403, detail="Origen inválido")
+    request.state.audit_event.estado = 204
+    try:
+        await insert_audit(request.app.state.db.writer, request.state.audit_event)
+    except (OSError, asyncpg.PostgresError, TimeoutError) as exc:
+        logger.exception("No se pudo auditar el cierre de sesión")
+        raise HTTPException(status_code=503, detail="Auditoría no disponible") from exc
+    request.state.audit_saved = True
     auth.logout(request.cookies.get("volvo_session"))
     response = Response(status_code=204)
     response.delete_cookie("volvo_session", path="/", secure=True, httponly=True, samesite="lax")

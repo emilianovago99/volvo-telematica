@@ -11,6 +11,7 @@ from decimal import Decimal
 from typing import Any
 
 from app.contracts import AlertEvent, SecurityEvent, Sensores, TelemetryMessage
+from app.db.audit import AuditEvent, insert_audit
 from app.db.pool import Database
 
 SENSOR_COLUMNS: tuple[str, ...] = tuple(Sensores.model_fields)
@@ -215,11 +216,14 @@ async def empresas_perfil(db: Database, ids: Iterable[str]) -> list[dict[str, An
 
 
 async def actualizar_empresa_perfil(
-    db: Database, empresa_id: str, cambios: dict[str, str | None], usuario: str, sujeto: str
+    db: Database, empresa_id: str, cambios: dict[str, str | None], usuario: str, sujeto: str,
+    auditoria: AuditEvent,
 ) -> dict[str, Any]:
     """Aplica `cambios` (solo los campos presentes; None = por defecto) y deja constancia en el historial,
     todo en una transacción. Devuelve el perfil resultante."""
     async with db.writer.acquire() as con, con.transaction():
+        # También serializa la primera creación, cuando todavía no existe una fila que bloquear.
+        await con.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", f"perfil:{empresa_id}")
         antes = await con.fetchrow(
             "SELECT nombre, abrev, color FROM telematica.empresas_perfil WHERE empresa_id = $1 FOR UPDATE",
             empresa_id,
@@ -244,6 +248,8 @@ async def actualizar_empresa_perfil(
             empresa_id, usuario, sujeto,
             json.dumps(previo, ensure_ascii=False), json.dumps(nuevo, ensure_ascii=False),
         )
+        auditoria.detalle.update({"antes": previo, "despues": nuevo})
+        await insert_audit(con, auditoria)
     return dict(row)
 
 
@@ -259,11 +265,74 @@ async def permisos_vista(db: Database, empresa_ids: Iterable[str]) -> list[dict[
     return [{**dict(r), "widgets": list(r["widgets"])} for r in rows]
 
 
+async def permisos_cuenta(db: Database, sujeto: str) -> dict[str, Any] | None:
+    row = await db.reader.fetchrow(
+        "SELECT sujeto, empresa_id, rol, widgets, exportar, actualizado_en, actualizado_por "
+        "FROM telematica.permisos_cuenta WHERE sujeto = $1",
+        sujeto,
+    )
+    if row is None:
+        return None
+    return {**dict(row), "widgets": None if row["widgets"] is None else list(row["widgets"])}
+
+
+async def guardar_permisos_cuenta(
+    db: Database, sujeto: str, empresa_id: str, rol: str, widgets: list[str] | None, exportar: bool | None,
+    usuario: str, editor: str, auditoria: AuditEvent,
+) -> dict[str, Any]:
+    """Guarda o restablece una excepción por cuenta, con historial y auditoría en una transacción."""
+    async with db.writer.acquire() as con, con.transaction():
+        await con.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", f"permisos-cuenta:{sujeto}",
+        )
+        antes = await con.fetchrow(
+            "SELECT empresa_id, rol, widgets, exportar FROM telematica.permisos_cuenta "
+            "WHERE sujeto = $1 FOR UPDATE",
+            sujeto,
+        )
+        row = await con.fetchrow(
+            """
+            INSERT INTO telematica.permisos_cuenta
+                (sujeto, empresa_id, rol, widgets, exportar, actualizado_en, actualizado_por)
+            VALUES ($1, $2, $3, $4::text[], $5, now(), $6)
+            ON CONFLICT (sujeto) DO UPDATE
+               SET empresa_id = EXCLUDED.empresa_id, rol = EXCLUDED.rol,
+                   widgets = EXCLUDED.widgets, exportar = EXCLUDED.exportar,
+                   actualizado_en = EXCLUDED.actualizado_en, actualizado_por = EXCLUDED.actualizado_por
+            RETURNING sujeto, empresa_id, rol, widgets, exportar, actualizado_en, actualizado_por
+            """,
+            sujeto, empresa_id, rol, widgets, exportar, usuario,
+        )
+        previo = (
+            {"empresa_id": antes["empresa_id"], "rol": antes["rol"],
+             "widgets": antes["widgets"], "exportar": antes["exportar"]}
+            if antes else None
+        )
+        despues = {
+            "empresa_id": empresa_id, "rol": rol, "widgets": widgets, "exportar": exportar,
+        }
+        await con.execute(
+            "INSERT INTO telematica.permisos_cuenta_historial "
+            "(sujeto, empresa_id, rol, cambiado_por, editor, antes, despues) "
+            "VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)",
+            sujeto, empresa_id, rol, usuario, editor,
+            None if previo is None else json.dumps(previo),
+            json.dumps(despues),
+        )
+        auditoria.detalle.update({"cuenta": sujeto, "antes": previo, "despues": despues})
+        await insert_audit(con, auditoria)
+    return {**dict(row), "widgets": None if row["widgets"] is None else list(row["widgets"])}
+
+
 async def guardar_permisos_vista(
-    db: Database, empresa_id: str, rol: str, widgets: list[str], exportar: bool, usuario: str, sujeto: str
+    db: Database, empresa_id: str, rol: str, widgets: list[str], exportar: bool, usuario: str, sujeto: str,
+    auditoria: AuditEvent,
 ) -> dict[str, Any]:
     """Guarda los permisos de un rol en una empresa y deja constancia en el historial (una transacción)."""
     async with db.writer.acquire() as con, con.transaction():
+        await con.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", f"permisos:{empresa_id}:{rol}",
+        )
         antes = await con.fetchrow(
             "SELECT widgets, exportar FROM telematica.permisos_vista "
             "WHERE empresa_id = $1 AND rol = $2 FOR UPDATE",
@@ -290,4 +359,6 @@ async def guardar_permisos_vista(
             None if previo is None else json.dumps(previo),
             json.dumps({"widgets": widgets, "exportar": exportar}),
         )
+        auditoria.detalle.update({"antes": previo, "despues": {"widgets": widgets, "exportar": exportar}})
+        await insert_audit(con, auditoria)
     return {**dict(row), "widgets": list(row["widgets"])}

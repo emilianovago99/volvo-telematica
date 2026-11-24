@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 
 from fastapi import WebSocket, WebSocketDisconnect
 
@@ -18,11 +19,15 @@ class ConnectionManager:
         self._max = max_clients
         self._lock = asyncio.Lock()
 
-    async def connect(self, ws: WebSocket, token: str) -> bool:
+    async def connect(
+        self, ws: WebSocket, token: str, before_accept: Callable[[], Awaitable[None]] | None = None,
+    ) -> bool:
         async with self._lock:
             if len(self._clients) >= self._max:
                 await ws.close(code=1013)  # try again later
                 return False
+            if before_accept is not None:
+                await before_accept()
             await ws.accept()
             self._clients[ws] = token
             return True

@@ -6,13 +6,16 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import asyncpg
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from app.alerts.rules import AlertEngine
+from app.api.audit_middleware import audit_request
 from app.api.auth import router as auth_router
 from app.api.routes import router
 from app.config import get_settings
 from app.db import repository
+from app.db.audit import AuditEvent, insert_audit
 from app.db.pool import Database
 from app.mqtt.consumer import run_consumer
 from app.security.auth import AuthService
@@ -59,6 +62,7 @@ app = FastAPI(
     redoc_url=None,
     openapi_url=None,
 )
+app.middleware("http")(audit_request)
 app.include_router(router)
 app.include_router(auth_router)
 
@@ -68,10 +72,38 @@ async def ws_live(websocket: WebSocket) -> None:
     manager: ConnectionManager = websocket.app.state.ws
     auth: AuthService = websocket.app.state.auth
     token = websocket.cookies.get("volvo_session")
-    if not token or websocket.headers.get("origin") != auth.settings.public_origin or not auth.session(token):
+    session = auth.session(token)
+    db = getattr(websocket.app.state, "db", None)
+    if db is None:
+        logging.getLogger(__name__).error("Auditoría no disponible para WebSocket")
+        await websocket.close(code=1011)
+        return
+    event = AuditEvent("CONNECT", "/ws/live", session.principal if session else None)
+    if not token or websocket.headers.get("origin") != auth.settings.public_origin or not session:
+        event.estado = 403
+        try:
+            await insert_audit(db.writer, event)
+        except (OSError, asyncpg.PostgresError, TimeoutError):
+            logging.getLogger(__name__).exception("No se pudo auditar el rechazo WebSocket")
+            await websocket.close(code=1011)
+            return
         await websocket.close(code=1008)
         return
-    if not await manager.connect(websocket, token):
+    async def audit_connect() -> None:
+        await insert_audit(db.writer, event)
+
+    try:
+        connected = await manager.connect(websocket, token, before_accept=audit_connect)
+    except (OSError, asyncpg.PostgresError, TimeoutError):
+        logging.getLogger(__name__).exception("No se pudo auditar la conexión WebSocket")
+        await websocket.close(code=1011)
+        return
+    if not connected:
+        event.estado = 503
+        try:
+            await insert_audit(db.writer, event)
+        except (OSError, asyncpg.PostgresError, TimeoutError):
+            logging.getLogger(__name__).exception("No se pudo auditar el rechazo WebSocket")
         return
     try:
         while True:

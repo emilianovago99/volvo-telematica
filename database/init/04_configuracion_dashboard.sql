@@ -1,6 +1,7 @@
 -- 04_configuracion_dashboard.sql — Configuración compartida del dashboard:
 --   * empresas_perfil: nombre visible, abreviatura y color de cada empresa (solo técnicos los editan).
 --   * permisos_vista:  qué paneles ve cada rol (responsable / chofer) de cada empresa (técnico y responsable).
+--   * permisos_cuenta: excepciones individuales, siempre acotadas por los permisos de empresa y rol.
 -- Cada cambio queda en una tabla de historial append-only.
 --
 -- Idempotente: en una BD nueva corre con el resto de init/; en una existente se aplica con
@@ -68,3 +69,34 @@ GRANT SELECT, INSERT, UPDATE ON telematica.permisos_vista TO telemetry_writer;
 GRANT INSERT ON telematica.permisos_vista_historial TO telemetry_writer;
 GRANT UPDATE ON SEQUENCE telematica.permisos_vista_historial_id_seq TO telemetry_writer;
 GRANT SELECT ON telematica.permisos_vista, telematica.permisos_vista_historial TO dashboard_reader;
+
+-- Excepciones por cuenta. NULL en widgets/exportar significa heredar permisos de empresa y rol.
+CREATE TABLE IF NOT EXISTS telematica.permisos_cuenta (
+    sujeto          TEXT PRIMARY KEY,
+    empresa_id      TEXT NOT NULL CHECK (empresa_id ~ '^[a-z0-9][a-z0-9-]{0,63}$'),
+    rol             TEXT NOT NULL CHECK (rol IN ('responsable', 'chofer')),
+    widgets         TEXT[] CHECK (widgets IS NULL OR cardinality(widgets) <= 32),
+    exportar        BOOLEAN,
+    actualizado_en  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    actualizado_por TEXT NOT NULL,
+    CHECK ((widgets IS NULL) = (exportar IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS telematica.permisos_cuenta_historial (
+    id            BIGSERIAL PRIMARY KEY,
+    sujeto        TEXT NOT NULL,
+    empresa_id    TEXT NOT NULL,
+    rol           TEXT NOT NULL,
+    cambiado_en   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    cambiado_por  TEXT NOT NULL,
+    editor        TEXT NOT NULL,
+    antes         JSONB,
+    despues       JSONB
+);
+CREATE INDEX IF NOT EXISTS permisos_cuenta_historial_idx
+    ON telematica.permisos_cuenta_historial (sujeto, cambiado_en DESC);
+
+GRANT SELECT, INSERT, UPDATE ON telematica.permisos_cuenta TO telemetry_writer;
+GRANT INSERT ON telematica.permisos_cuenta_historial TO telemetry_writer;
+GRANT UPDATE ON SEQUENCE telematica.permisos_cuenta_historial_id_seq TO telemetry_writer;
+GRANT SELECT ON telematica.permisos_cuenta, telematica.permisos_cuenta_historial TO dashboard_reader;

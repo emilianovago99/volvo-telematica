@@ -1,6 +1,7 @@
 import json
 import time
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -203,9 +204,16 @@ async def test_broadcast_respects_bus_and_revocation(auth):
     assert len(allowed.messages) == 1
 
 
-def test_http_and_websocket_reject_unauthorized(auth):
+def test_http_and_websocket_reject_unauthorized(auth, monkeypatch):
+    async def audit_insert(target, event):
+        pass
+
+    monkeypatch.setattr("app.api.audit_middleware.insert_audit", audit_insert)
+    monkeypatch.setattr("app.api.auth.insert_audit", audit_insert)
+    monkeypatch.setattr("app.main.insert_audit", audit_insert)
     app.state.auth = auth
     app.state.ws = ConnectionManager(auth)
+    app.state.db = SimpleNamespace(writer=object())
     client = TestClient(app, base_url="https://localhost")
     assert client.get("/api/auth/me").status_code == 401
     assert client.post("/api/auth/logout", headers={"origin": "https://evil.example"}).status_code == 403
