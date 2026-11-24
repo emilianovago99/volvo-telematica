@@ -161,6 +161,9 @@ class AlertEngine:
         return disparadas
 
 
-def evaluate(msg: TelemetryMessage, t: Thresholds = Thresholds()) -> list[AlertEvent]:
+UMBRALES = Thresholds()
+
+
+def evaluate(msg: TelemetryMessage, t: Thresholds = UMBRALES) -> list[AlertEvent]:
     """Evaluación sin estado (cada condición activa genera alerta). Útil para pruebas puntuales."""
     return AlertEngine(t).evaluate(msg)

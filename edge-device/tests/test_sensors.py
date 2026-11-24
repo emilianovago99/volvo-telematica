@@ -41,6 +41,7 @@ def test_simulador_envia_solo_los_habilitados():
 
 
 def test_lectura_omite_los_no_instalados_y_no_puede_ir_vacia():
-    assert Lectura(ac_temp_c=21.0, wc_puerta_abierta=False).as_payload() == {"ac_temp_c": 21.0, "wc_puerta_abierta": False}
+    lectura = Lectura(ac_temp_c=21.0, wc_puerta_abierta=False)
+    assert lectura.as_payload() == {"ac_temp_c": 21.0, "wc_puerta_abierta": False}
     with pytest.raises(ValueError):
         Lectura().as_payload()
