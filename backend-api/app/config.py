@@ -39,6 +39,13 @@ class Settings(BaseSettings):
     secrets_dir: Path = Path("/run/secrets/app")
     log_level: str = "INFO"
 
+    public_origin: str = "https://localhost"
+    oidc_issuer: str = "https://localhost/identity/realms/volvo-demo"
+    oidc_internal_url: str = "http://keycloak:8080/identity/realms/volvo-demo"
+    oidc_client_id: str = "dashboard"
+    assignments_file: Path = Path("/srv/config/assignments.json")
+    session_lifetime_s: int = 900
+
     # --- Rutas de material TLS (mTLS hacia el broker) ---
     @property
     def mqtt_ca_file(self) -> Path:

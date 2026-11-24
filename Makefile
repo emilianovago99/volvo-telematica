@@ -18,7 +18,7 @@ clean-secrets:   ## (sudo) Borra TODOS los secretos generados (luego: make secre
 config:          ## Valida docker-compose.yml
 	docker compose config -q
 
-up:              ## Construye y levanta los 4 servicios
+up:              ## Construye y levanta los servicios de la demo
 	docker compose up -d --build
 
 down:            ## Detiene los servicios (conserva volúmenes)

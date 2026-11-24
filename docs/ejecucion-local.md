@@ -1,9 +1,9 @@
 # Ejecución local (Fedora / Rocky Linux)
 
-Levanta los 4 servicios en tu máquina y simula un autobús sin hardware.
+Levanta los servicios en tu máquina y simula un autobús sin hardware.
 
 > Estado actual del esqueleto: los datos fluyen **bus → broker → backend → dashboard en vivo** y los ataques
-> aparecen en la bitácora. La persistencia en PostgreSQL, las alertas y las gráficas aún son `TODO`
+> se registran en el backend. La persistencia en PostgreSQL, las alertas y las gráficas aún son `TODO`
 > (ver issues del milestone M1/M2).
 
 ## 0. Requisitos (una sola vez)
@@ -35,6 +35,17 @@ make secrets                        # CA, certificados, contraseñas y claves HM
 sudo make perms                     # dueño = UID de cada contenedor
 ```
 
+Si ya habías generado secretos antes de añadir la demo de identidad, no es necesario regenerar toda la PKI:
+
+```bash
+mkdir -p secrets/keycloak
+test -f secrets/keycloak/demo_password || (umask 077; openssl rand -hex 24 > secrets/keycloak/demo_password)
+sudo make perms
+```
+
+No sobrescribas esa contraseña si ya existe y quieres conservarla. Para una instalación nueva, `make secrets`
+genera el archivo automáticamente.
+
 `sudo make perms` deja `secrets/<servicio>/` legible solo por el contenedor. Para **regenerar** secretos:
 `sudo rm -rf secrets/{pki,mqtt-broker,database,backend-api,frontend-dashboard,devices}` y repetir el paso 1.
 Si cambias contraseñas de BD también borra el volumen: `docker compose down -v`.
@@ -43,7 +54,7 @@ Si cambias contraseñas de BD también borra el volumen: `docker compose down -v
 
 ```bash
 make up         # docker compose up -d --build   (la primera vez tarda: compila el frontend)
-make ps         # los 4 servicios deben estar "running"/"healthy"
+make ps         # comprobar los servicios; Keycloak puede tardar en iniciar
 make logs       # Ctrl+C para salir
 ```
 
@@ -66,7 +77,27 @@ Abre <https://localhost>. El certificado es de una CA de desarrollo, así que el
 aviso, importa `secrets/pki/ca.crt` (Firefox: *Ajustes → Privacidad y seguridad → Certificados → Ver certificados →
 Autoridades → Importar*).
 
-Deberías ver `WebSocket: en_linea` y el panel **Tiempo real** actualizándose.
+La demo solo funciona en **https://localhost**, y el puerto web está limitado a la interfaz local.
+Inicia sesión con `tecnico`, `responsable`, `chofer` o `chofer-otro`. Todas son cuentas de prueba que
+comparten una contraseña aleatoria local; para consultarla ejecuta `sudo cat secrets/keycloak/demo_password`
+sin compartirla ni incluirla en capturas. `chofer-otro` está asignado a `VOLVO-9800-02` y no debe recibir
+los mensajes del simulador `VOLVO-9800-01`.
+
+Los grupos y usuarios de demostración están en `identity/realm-demo.json` y las asignaciones por identificador
+de usuario en `backend-api/config/assignments.json`. Reinicia el backend tras cambiar asignaciones: las sesiones
+locales se perderán. Tras editar el archivo del realm, recrea Keycloak con
+`docker compose up -d --force-recreate keycloak`; esto borra el estado del Keycloak de demo y vuelve a importar
+los usuarios. Los cambios en grupos se reflejan en nuevas sesiones. No se ofrece interfaz de administración
+en esta demo.
+
+Deberías ver `WebSocket: en_linea` y el panel **Tiempo real** actualizándose para una unidad autorizada.
+La sesión local dura como máximo 15 minutos. Cerrar sesión elimina la sesión de la aplicación; no cierra la
+sesión SSO de Keycloak, pero el siguiente acceso vuelve a pedir credenciales.
+
+**Solo demo:** no hay MFA, federación empresarial, revocación inmediata ni persistencia compartida de sesiones.
+No expongas Keycloak o el dashboard a internet y no uses estas cuentas como certificación de empleados.
+Keycloak recibe la contraseña de demo mediante una variable interna del proceso para importar las cuentas;
+esto no es un mecanismo apropiado para producción.
 
 ## 5. Probar los controles de seguridad
 
@@ -75,7 +106,7 @@ cd ~/Documents/volvo
 D=secrets/devices/VOLVO-9800-01
 SIG=$(printf '0%.0s' {1..64})
 
-# a) Firma falsa -> evento "firma_invalida" en la bitácora del dashboard
+# a) Firma falsa -> evento "firma_invalida" en los logs del backend
 mosquitto_pub -h localhost -p 8883 --cafile $D/ca.crt --cert $D/client.crt --key $D/client.key \
   -t volvo/buses/VOLVO-9800-01/telemetry \
   -m "{\"bus_id\":\"VOLVO-9800-01\",\"seq\":999999,\"timestamp\":\"2026-11-24T00:00:00Z\",\"nonce\":\"deadbeef\",\"signature\":\"$SIG\",\"sensores\":{\"ac_temp_c\":21.5,\"wc_nivel_pct\":80,\"wc_puerta_abierta\":false,\"luz_interior_lux\":420}}"

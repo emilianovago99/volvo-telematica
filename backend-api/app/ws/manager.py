@@ -3,36 +3,50 @@
 import asyncio
 import logging
 
-from fastapi import WebSocket
+from fastapi import WebSocket, WebSocketDisconnect
 
 from app.contracts import LiveEnvelope
+from app.security.auth import AuthService
 
 logger = logging.getLogger(__name__)
 
 
 class ConnectionManager:
-    def __init__(self, max_clients: int = 50) -> None:
-        self._clients: set[WebSocket] = set()
+    def __init__(self, auth: AuthService, max_clients: int = 50) -> None:
+        self._auth = auth
+        self._clients: dict[WebSocket, str] = {}
         self._max = max_clients
         self._lock = asyncio.Lock()
 
-    async def connect(self, ws: WebSocket) -> bool:
+    async def connect(self, ws: WebSocket, token: str) -> bool:
         async with self._lock:
             if len(self._clients) >= self._max:
                 await ws.close(code=1013)  # try again later
                 return False
             await ws.accept()
-            self._clients.add(ws)
+            self._clients[ws] = token
             return True
 
     async def disconnect(self, ws: WebSocket) -> None:
         async with self._lock:
-            self._clients.discard(ws)
+            self._clients.pop(ws, None)
 
     async def broadcast(self, event: LiveEnvelope) -> None:
         text = event.model_dump_json()
-        for ws in list(self._clients):
+        for ws, token in list(self._clients.items()):
+            session = self._auth.session(token)
+            if not session:
+                try:
+                    await ws.close(code=1008)
+                except (WebSocketDisconnect, RuntimeError, OSError):
+                    logger.debug("Cliente desconectado antes de cerrar su sesión")
+                await self.disconnect(ws)
+                continue
+            # Security events may contain attacker-controlled identifiers and details.
+            if event.type == "security_event" or event.data.bus_id not in session.principal.buses:
+                continue
             try:
                 await ws.send_text(text)
-            except Exception:  # noqa: BLE001 — un cliente caído no debe tumbar la difusión
+            except (WebSocketDisconnect, RuntimeError, OSError):
+                logger.debug("Cliente desconectado durante la difusión")
                 await self.disconnect(ws)

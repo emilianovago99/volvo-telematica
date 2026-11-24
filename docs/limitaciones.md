@@ -8,7 +8,10 @@
    Docker `internal`. Aceptable para el prototipo; en producción, TLS/mTLS también en estos saltos.
 4. **Broker y frontend comparten `red_dmz_publica`** (restricción de 4 redes). Mitigado porque el frontend no posee
    credenciales MQTT y el broker exige mTLS. Separable en 2 redes DMZ si se admite una 5ª red.
-5. **Sin autenticación de operadores** en el dashboard ni en `/ws/live` todavía (ver T15).
+5. **Identidad solo de demostración**: Keycloak opera en modo desarrollo, con cuentas de prueba y contraseña
+   compartida generada localmente, sin MFA ni federación real. Las sesiones y asignaciones viven en memoria y
+   archivo local, respectivamente; la baja en Keycloak no revoca sesiones existentes inmediatamente.
+   No usar en producción ni exponer el dashboard fuera de localhost.
 6. **Estado anti-replay en memoria**: tras reinicio del backend debe sembrarse desde la BD (pendiente). Escalar a
    varias réplicas requiere estado compartido (p.ej. Redis o la propia BD).
 7. **Dependencia del reloj del dispositivo**: sin NTP/GNSS la ventana de 30 s rechaza mensajes legítimos.
@@ -17,3 +20,5 @@
 10. **Docker rootless/Podman**: los UID de `apply-secret-perms.sh` asumen Docker con daemon root.
 11. Docker publica puertos insertando reglas propias de nftables/iptables: revisar `firewalld` y la zona `docker`
     en Rocky Linux para que solo 443/8883 sean alcanzables.
+12. Los eventos de ciberseguridad no se envían al dashboard: pueden contener identificadores y datos no confiables.
+    Se requiere un modelo específico de autorización y sanitización antes de habilitarlos para usuarios.

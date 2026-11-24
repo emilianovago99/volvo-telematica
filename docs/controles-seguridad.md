@@ -12,4 +12,5 @@
 | Minimización de datos | Esquema estricto `extra=forbid`; solo 4 variables de carrocería; no se reenvía firma/nonce al navegador | `shared/contracts/`, `app/contracts.py` | ✅ |
 | Segmentación respecto al vehículo | Sin conexión al CAN/OBD; alimentación y sensores independientes; flujo unidireccional bus → nube (el dispositivo no se suscribe a nada) | `edge-device/README.md`, ACL | ✅ |
 | Anti-replay | Ventana ±30 s, `seq` monótono, nonces, `UNIQUE(bus_id, seq)` | `app/security/replay.py`, `01_schema.sql` | ✅ (tests) |
+| Acceso al dashboard | OIDC con Keycloak local, sesión y filtro por unidad; cuentas de prueba | `identity/`, `app/security/auth.py`, `app/ws/manager.py` | ⚠️ Solo demo; sin MFA ni federación |
 | Endurecimiento del host | SELinux enforcing con `:Z`, solo 2 puertos publicados | `docker-compose.yml` | ✅ |

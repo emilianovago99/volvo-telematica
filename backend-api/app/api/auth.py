@@ -1,0 +1,75 @@
+"""Inicio y cierre de sesión para la demostración."""
+
+import logging
+import secrets
+
+import httpx
+import jwt
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse, Response
+
+from app.security.auth import AuthService
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/auth")
+
+
+@router.get("/login")
+async def login(request: Request) -> RedirectResponse:
+    auth: AuthService = request.app.state.auth
+    state, url = auth.begin_login()
+    response = RedirectResponse(url, status_code=302)
+    response.set_cookie(
+        "volvo_login_state", state, max_age=300, secure=True, httponly=True,
+        samesite="lax", path="/api/auth/callback",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.get("/callback")
+async def callback(request: Request, state: str = "", code: str = "") -> RedirectResponse:
+    auth: AuthService = request.app.state.auth
+    cookie_state = request.cookies.get("volvo_login_state", "")
+    if not state or not code or not secrets.compare_digest(state, cookie_state):
+        raise HTTPException(status_code=400, detail="Solicitud de inicio de sesión inválida")
+    try:
+        token = await auth.finish_login(state, code)
+    except (httpx.HTTPError, jwt.InvalidTokenError, ValueError, KeyError, TypeError) as exc:
+        logger.warning("Inicio de sesión rechazado: %s", type(exc).__name__)
+        raise HTTPException(status_code=403, detail="No fue posible autorizar la cuenta") from exc
+    response = RedirectResponse("/", status_code=303)
+    response.delete_cookie(
+        "volvo_login_state", path="/api/auth/callback", secure=True, httponly=True, samesite="lax",
+    )
+    response.set_cookie(
+        "volvo_session", token, max_age=auth.settings.session_lifetime_s,
+        secure=True, httponly=True, samesite="lax", path="/",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.get("/me")
+async def me(request: Request) -> JSONResponse:
+    auth: AuthService = request.app.state.auth
+    session = auth.session(request.cookies.get("volvo_session"))
+    if not session:
+        raise HTTPException(status_code=401, detail="Sesión requerida")
+    return JSONResponse({
+        "username": session.principal.username,
+        "role": session.principal.role,
+        "buses": sorted(session.principal.buses),
+    }, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/logout", status_code=204)
+async def logout(request: Request) -> Response:
+    auth: AuthService = request.app.state.auth
+    if request.headers.get("origin") != auth.settings.public_origin:
+        raise HTTPException(status_code=403, detail="Origen inválido")
+    auth.logout(request.cookies.get("volvo_session"))
+    response = Response(status_code=204)
+    response.delete_cookie("volvo_session", path="/", secure=True, httponly=True, samesite="lax")
+    response.headers["Cache-Control"] = "no-store"
+    return response

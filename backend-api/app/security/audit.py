@@ -1,4 +1,4 @@
-"""Registro de eventos de seguridad: log estructurado (stdout) + BD + WebSocket."""
+"""Registro de eventos de seguridad: log estructurado; persistencia pendiente."""
 
 import json
 import logging
