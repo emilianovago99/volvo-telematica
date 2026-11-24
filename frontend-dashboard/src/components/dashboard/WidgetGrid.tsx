@@ -1,6 +1,40 @@
 import { useState, type ReactNode } from "react";
 import type { LayoutApi } from "../../hooks/useLayout";
 import { ANCHOS, widgetDef, type Ancho, type WidgetItem } from "../../lib/layout";
+
+const COLUMNAS: Record<Ancho, number> = { tercio: 2, mitad: 3, dos_tercios: 4, completo: 6 };
+// Clases literales (Tailwind solo genera las que aparecen escritas en el código).
+const SPAN: Record<number, string> = {
+  2: "lg:col-span-2",
+  3: "lg:col-span-3",
+  4: "lg:col-span-4",
+  5: "lg:col-span-5",
+  6: "lg:col-span-6",
+};
+
+/**
+ * Columnas (de 6) de cada panel. Si una fila queda incompleta, el último panel de esa fila se estira hasta
+ * llenarla: así no quedan huecos aunque el usuario oculte paneles o tenga pocos (p. ej. el chofer).
+ */
+function rellenarFilas(cols: number[]): number[] {
+  const out = [...cols];
+  let pos = 0;
+  let ultimo = -1;
+  out.forEach((c, i) => {
+    if (pos + c > 6 && ultimo >= 0) {
+      out[ultimo] += 6 - pos;
+      pos = 0;
+    }
+    pos += c;
+    ultimo = i;
+    if (pos >= 6) {
+      pos = 0;
+      ultimo = -1;
+    }
+  });
+  if (ultimo >= 0 && pos > 0) out[ultimo] += 6 - pos;
+  return out;
+}
 import { IconPlus, IconReset } from "../icons";
 
 export interface WidgetView {
@@ -37,6 +71,7 @@ export function WidgetGrid({
     .map((item) => ({ item, view: render(item) }))
     .filter((x): x is { item: WidgetItem; view: WidgetView } => x.view !== null);
   const ocultos = layout.items.filter((i) => !i.visible && render(i) !== null);
+  const columnas = rellenarFilas(vistas.map((v) => COLUMNAS[v.item.ancho]));
 
   return (
     <div className="space-y-4">
@@ -95,10 +130,12 @@ export function WidgetGrid({
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-6">
+      <div className="grid gap-6 lg:grid-cols-6 lg:items-start">
         {vistas.map(({ item, view }, idx) => {
+          // Al personalizar se ven los anchos reales; fuera de ese modo, las filas se completan.
+          const cols = editando ? COLUMNAS[item.ancho] : columnas[idx];
           const def = widgetDef(item.id);
-          const span = ANCHOS.find((a) => a.id === item.ancho)?.span ?? "lg:col-span-6";
+          const span = SPAN[cols] ?? "lg:col-span-6";
           return (
             <section
               key={item.id}

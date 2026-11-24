@@ -52,7 +52,7 @@ export function TopBar({
   alerts: AlertEvent[];
   onOpenAlert: (busId: string) => void;
   empresaDe?: (busId: string) => EmpresaVista | undefined;
-  /** Abre "Permisos de vista" (técnico y responsable). */
+  /** Abre "Permisos" (técnico y responsable). */
   onPermisos?: () => void;
   lastUpdate: string | undefined;
   now: number;
@@ -92,7 +92,7 @@ export function TopBar({
 
 /**
  * Usuario: avatar, nombre y rol. Si puede administrar (técnico, responsable) es un botón que abre un menú
- * con "Permisos de vista"; si no, solo muestra la identidad.
+ * con "Permisos"; si no, solo muestra la identidad.
  */
 function UserMenu({ user, onPermisos }: { user: User; onPermisos?: () => void }) {
   const [open, setOpen] = useState(false);
@@ -162,11 +162,11 @@ function UserMenu({ user, onPermisos }: { user: User; onPermisos?: () => void })
           >
             <IconShield width={18} height={18} className="mt-0.5 shrink-0 text-accent" />
             <span>
-              <span className="block text-sm font-medium text-ink">Permisos de vista</span>
+              <span className="block text-sm font-medium text-ink">Permisos</span>
               <span className="block text-xs text-muted">
                 {user.role === "tecnico"
-                  ? "Qué paneles ven responsables y choferes"
-                  : "Qué paneles ven los choferes de tu empresa"}
+                  ? "Qué ven y qué pueden hacer responsables y choferes"
+                  : "Qué ven y qué pueden hacer los choferes de tu empresa"}
               </span>
             </span>
           </button>

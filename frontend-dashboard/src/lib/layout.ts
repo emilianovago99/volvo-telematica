@@ -34,6 +34,8 @@ export interface WidgetDef {
   descripcion: string;
   roles: Role[];
   ancho: Ancho;
+  /** Ancho por defecto distinto según el rol (p. ej. el chofer tiene pocos paneles y van más anchos). */
+  anchoPorRol?: Partial<Record<Role, Ancho>>;
   visible?: boolean; // por defecto true
   config?: Record<string, string>;
 }
@@ -64,7 +66,7 @@ export const WIDGETS: WidgetDef[] = [
     roles: ["tecnico"], ancho: "completo" },
   // ---------------------------------------------------------------- Unidad
   { id: "alertas", vista: "unidad", titulo: "Alertas", descripcion: "Alertas de la unidad con filtros",
-    roles: TODOS, ancho: "tercio" },
+    roles: TODOS, ancho: "tercio", anchoPorRol: { chofer: "dos_tercios" } },
   { id: "tendencias", vista: "unidad", titulo: "Tendencias en vivo", descripcion: "Últimos 30 min, lectura por lectura",
     roles: TODOS, ancho: "dos_tercios" },
   { id: "historico", vista: "unidad", titulo: "Histórico", descripcion: "Promedio, mínimo y máximo de 1 h a 7 días",
@@ -84,8 +86,10 @@ export const widgetDef = (id: string) => WIDGETS.find((w) => w.id === id);
 export const permitidos = (vista: Vista, role: Role, otorgados?: readonly string[]) =>
   WIDGETS.filter((w) => w.vista === vista && w.roles.includes(role) && (!otorgados || otorgados.includes(w.id)));
 
+const anchoDe = (w: WidgetDef, role: Role): Ancho => w.anchoPorRol?.[role] ?? w.ancho;
+
 export const layoutPorDefecto = (vista: Vista, role: Role, otorgados?: readonly string[]): WidgetItem[] =>
-  permitidos(vista, role, otorgados).map((w) => ({ id: w.id, ancho: w.ancho, visible: w.visible ?? true, config: { ...w.config } }));
+  permitidos(vista, role, otorgados).map((w) => ({ id: w.id, ancho: anchoDe(w, role), visible: w.visible ?? true, config: { ...w.config } }));
 
 const esAncho = (v: unknown): v is Ancho => ANCHOS.some((a) => a.id === v);
 
@@ -106,11 +110,11 @@ export function normalizar(raw: unknown, vista: Vista, role: Role, otorgados?: r
       if (typeof config === "object" && config !== null) {
         for (const [k, v] of Object.entries(config)) if (typeof v === "string") cfg[k] = v;
       }
-      out.push({ id: def.id, ancho: esAncho(ancho) ? ancho : def.ancho, visible: visible !== false, config: cfg });
+      out.push({ id: def.id, ancho: esAncho(ancho) ? ancho : anchoDe(def, role), visible: visible !== false, config: cfg });
     }
   }
   for (const d of defs) {
-    if (!out.some((o) => o.id === d.id)) out.push({ id: d.id, ancho: d.ancho, visible: d.visible ?? true, config: { ...d.config } });
+    if (!out.some((o) => o.id === d.id)) out.push({ id: d.id, ancho: anchoDe(d, role), visible: d.visible ?? true, config: { ...d.config } });
   }
   return out;
 }
