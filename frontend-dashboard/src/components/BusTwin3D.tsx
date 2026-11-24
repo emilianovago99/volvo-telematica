@@ -1,7 +1,7 @@
 import { ContactShadows, Html, OrbitControls, RoundedBox, useTexture } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Suspense, useEffect, useRef, type MutableRefObject, type ReactNode } from "react";
-import { SRGBColorSpace, Vector3 } from "three";
+import { Suspense, useEffect, useMemo, useRef, type MutableRefObject, type ReactNode } from "react";
+import { CanvasTexture, SRGBColorSpace, Vector3 } from "three";
 import logoUrl from "../assets/gatos-negros.jpg";
 import { THRESHOLDS, estadoSensor, estadoZona, formatValor, tieneSensor, type Estado } from "../lib/sensors";
 import type { Sensores } from "../types/telemetry";
@@ -10,7 +10,7 @@ import type { Sensores } from "../types/telemetry";
  * Gemelo digital del autobús urbano (12 m), modelado de forma procedural (sin modelos externos:
  * el CSP solo permite recursos propios).
  *  - Vista exterior: carrocería completa con ventanas, puertas, ruedas, faros, equipo de A/C en techo
- *    y el escudo de los Gatos Negros en costados, frente y trasera.
+ *    rotulación VOLVO (frente, costados y trasera) y el escudo de los Gatos Negros (costados y trasera).
  *  - Vista interior: se retiran techo y costado derecho para ver asientos, pasamanos, cabina del
  *    sanitario (puerta y nivel del tanque), ductos de A/C y luminarias, que reaccionan a los sensores.
  * Ejes: +x = frente, +y = arriba, +z = costado derecho (puertas). Unidades en metros.
@@ -239,9 +239,62 @@ function Roof({ ac }: { ac: Estado | undefined }) {
 const LOGOS: { p: V3; r: number; ry: number }[] = [
   { p: [-1.5, 0.66, HALF_W + 0.04], r: 0.3, ry: 0 }, // costado derecho, faldón
   { p: [-1.5, 0.66, -HALF_W - 0.04], r: 0.3, ry: Math.PI }, // costado izquierdo, faldón
-  { p: [HALF_L + 0.04, 0.8, 0], r: 0.26, ry: Math.PI / 2 }, // frente, entre los faros
   { p: [-HALF_L - 0.04, 1.35, 0], r: 0.42, ry: -Math.PI / 2 }, // trasera
 ];
+
+// ---------------------------------------------------------------- Marca VOLVO (texto)
+/**
+ * Rotulación "VOLVO" en letras espaciadas, dibujada en un canvas en tiempo de ejecución (sin archivos
+ * externos ni el emblema oficial). Para usar el logotipo oficial, reemplazar esta textura por una imagen
+ * en src/assets/ cargada con useTexture, como el escudo de los Gatos Negros.
+ */
+const WORDMARK_ASPECT = 1024 / 160;
+const WORDMARKS: { p: V3; w: number; ry: number }[] = [
+  { p: [HALF_L + 0.045, 0.85, 0], w: 1.1, ry: Math.PI / 2 }, // frente, sobre la defensa
+  { p: [2.1, 0.66, HALF_W + 0.04], w: 1.3, ry: 0 }, // costado derecho, faldón delantero
+  { p: [2.1, 0.66, -HALF_W - 0.04], w: 1.3, ry: Math.PI }, // costado izquierdo
+  { p: [-HALF_L - 0.045, 1.86, 0], w: 0.9, ry: -Math.PI / 2 }, // trasera, sobre el escudo
+];
+
+function useWordmarkTexture(): CanvasTexture {
+  const texture = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1024;
+    canvas.height = 160;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#16181b";
+    ctx.font = "600 112px Georgia, 'Times New Roman', serif";
+    ctx.textBaseline = "middle";
+    const letras = [..."VOLVO"];
+    const gap = 70; // espaciado amplio entre letras
+    const anchos = letras.map((l) => ctx.measureText(l).width);
+    let x = (canvas.width - anchos.reduce((a, b) => a + b, 0) - gap * (letras.length - 1)) / 2;
+    letras.forEach((l, i) => {
+      ctx.fillText(l, x, canvas.height / 2 + 6);
+      x += anchos[i] + gap;
+    });
+    const t = new CanvasTexture(canvas);
+    t.colorSpace = SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  }, []);
+  useEffect(() => () => texture.dispose(), [texture]);
+  return texture;
+}
+
+function Wordmarks() {
+  const map = useWordmarkTexture();
+  return (
+    <group>
+      {WORDMARKS.map(({ p, w, ry }) => (
+        <mesh key={p.join()} position={p} rotation={[0, ry, 0]}>
+          <planeGeometry args={[w, w / WORDMARK_ASPECT]} />
+          <meshStandardMaterial map={map} transparent alphaTest={0.3} roughness={0.4} metalness={0.3} polygonOffset polygonOffsetFactor={-1} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
 
 function Logos() {
   const map = useTexture(logoUrl);
@@ -598,6 +651,7 @@ export function BusTwin3D({
         <Suspense fallback={null}>
           <Logos />
         </Suspense>
+        <Wordmarks />
         <Interior sensores={sensores} estados={estados} view={view} />
 
         {/* Una etiqueta por zona, solo si la unidad tiene ese sensor instalado */}

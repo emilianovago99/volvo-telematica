@@ -72,8 +72,8 @@ supera 5:1.
 Modelo procedural (sin archivos externos; el CSP solo permite recursos propios) de un autobús urbano de 12 m:
 
 - **Exterior:** librea dorado champaña con franja negra y vidrios polarizados; ventanas y pilares, dos puertas de doble hoja, rines cromados, espejos, faros, calaveras,
-  letrero de ruta verde, equipo de A/C en el techo (franja de estado) y el **escudo de los Gatos Negros**
-  (`src/assets/gatos-negros.jpg`) como calcomanía en ambos costados, el frente y la trasera.
+  letrero de ruta verde, equipo de A/C en el techo (franja de estado), rotulación **VOLVO** (frente, costados y trasera) y el **escudo de los Gatos Negros**
+  (`src/assets/gatos-negros.jpg`) como calcomanía en ambos costados y la trasera.
 - **Interior** (sin techo ni costado derecho): asientos, puesto de conducción, tubos y pasamanos, cabina del
   sanitario con **puerta que se abre** según el sensor y **tubo de nivel** del tanque, ductos de A/C con
   difusores por estado y **luminarias cuya intensidad sigue la lectura de lux**.
