@@ -508,6 +508,75 @@ function Seat({ x, z, y, driver = false }: { x: number; z: number; y: number; dr
 
 const freeOf = (ranges: Range[], x: number, m = 0.45) => !ranges.some(([a, b]) => x > a - m && x < b + m);
 
+// ---------------------------------------------------------------- Pasajeros
+const SKIN = ["#f1c9a5", "#d9a47e", "#b97f57", "#8d5a3b", "#5f3b26"];
+const ROPA = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#6250d6", "#3b424c", "#e7ebee", "#8a5700", "#0b6b7d"];
+const PANTS = ["#23272e", "#2f3b52", "#4a5058", "#5b4636", "#1f2d3d"];
+const HAIR = ["#1d1a17", "#3b2a1e", "#6b4a2b", "#a07a4f", "#c9c9c9"];
+
+/** Número pseudoaleatorio estable en [0, 1) a partir de un texto (mismo asiento → misma persona). */
+function azar(clave: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < clave.length; i++) h = Math.imul(h ^ clave.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 10000) / 10000;
+}
+const elegir = <T,>(lista: T[], clave: string) => lista[Math.floor(azar(clave) * lista.length)];
+
+/**
+ * Ocupación estimada por el CO₂ de la cabina (cada persona exhala CO₂): ~420 ppm (aire exterior) → casi
+ * vacío; ≥ 1400 ppm → lleno. Sin sensor de CO₂: ocupación media. Es una aproximación visual, no un conteo.
+ */
+function ocupacion(sensores?: Sensores): number {
+  const co2 = sensores?.cabina_co2_ppm;
+  if (co2 == null) return 0.55;
+  return Math.min(0.95, Math.max(0.08, (co2 - 420) / 1000));
+}
+
+/** Persona sentada mirando hacia el frente del autobús (+x), sobre un asiento en (x, y, z). */
+function Pasajero({ x, z, y, clave }: { x: number; z: number; y: number; clave: string }) {
+  const piel = elegir(SKIN, `${clave}p`);
+  const ropa = elegir(ROPA, `${clave}r`);
+  const pantalon = elegir(PANTS, `${clave}b`);
+  const pelo = elegir(HAIR, `${clave}h`);
+  const alto = 0.92 + azar(`${clave}a`) * 0.14; // estatura sentada ligeramente distinta
+  const giro = (azar(`${clave}g`) - 0.5) * 0.5; // algunos voltean un poco a la ventana o al pasillo
+  return (
+    <group position={[x, y, z]}>
+      {/* Muslos sobre el cojín y piernas hacia el piso */}
+      <B p={[0.06, 0.55, 0]} s={[0.4, 0.12, 0.3]} color={pantalon} rough={0.9} />
+      <B p={[0.25, 0.27, 0]} s={[0.12, 0.46, 0.26]} color={pantalon} rough={0.9} />
+      <B p={[0.29, 0.03, 0]} s={[0.2, 0.06, 0.26]} color="#16181b" />
+      {/* Torso apoyado en el respaldo y brazos */}
+      <group scale={[1, alto, 1]}>
+        <B p={[-0.07, 0.86, 0]} s={[0.22, 0.52, 0.34]} color={ropa} rough={0.85} />
+        <B p={[0.02, 0.78, 0.2]} s={[0.3, 0.09, 0.08]} color={ropa} rough={0.85} />
+        <B p={[0.02, 0.78, -0.2]} s={[0.3, 0.09, 0.08]} color={ropa} rough={0.85} />
+      </group>
+      {/* Cabeza y cabello */}
+      <group position={[-0.05, 0.86 + 0.26 * alto + 0.14, 0]} rotation={[0, giro, 0]}>
+        <mesh>
+          <sphereGeometry args={[0.11, 14, 12]} />
+          <meshStandardMaterial color={piel} roughness={0.7} />
+        </mesh>
+        <mesh position={[-0.02, 0.04, 0]} scale={[1, 0.75, 1]}>
+          <sphereGeometry args={[0.112, 14, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
+          <meshStandardMaterial color={pelo} roughness={0.9} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+/** Asiento con pasajero o sin él, según la ocupación. */
+function AsientoConPasajero({ x, z, y, clave, ocup }: { x: number; z: number; y: number; clave: string; ocup: number }) {
+  return (
+    <>
+      <Seat x={x} z={z} y={y} />
+      {azar(clave) < ocup && <Pasajero x={x} z={z} y={y} clave={clave} />}
+    </>
+  );
+}
+
 function Cabin({ sensores, wc }: { sensores?: Sensores; wc: Estado | undefined }) {
   const g = useGeo();
   const { Y } = g;
@@ -577,6 +646,7 @@ function Interior({
   const conSanitario =
     tieneSensor(sensores, "wc_nivel_pct") || tieneSensor(sensores, "wc_puerta_abierta") || tieneSensor(sensores, "wc_agua_pct");
   const conExtintor = tieneSensor(sensores, "extintor_presion_ok");
+  const ocup = ocupacion(sensores);
   const ceil = g.ceiling;
   const lightXs = [-L / 4, 0, L / 4];
   return (
@@ -587,10 +657,14 @@ function Interior({
       <B p={[0, Y.floor + 0.002, 0.05]} s={[L - 2.5, 0.005, 0.5]} color="#5b626b" rough={0.9} />
 
       {/* Asientos del piso inferior (en el costado derecho se dejan libres puertas y escalera) */}
-      {g.rows.map((x) => [-0.97, -0.52].map((z) => <Seat key={`l${x}${z}`} x={x} z={z} y={Y.floor} />))}
+      {g.rows.map((x) =>
+        [-0.97, -0.52].map((z) => <AsientoConPasajero key={`l${x}${z}`} clave={`${g.modelo.id}l${x}${z}`} ocup={ocup} x={x} z={z} y={Y.floor} />),
+      )}
       {g.rows
         .filter((x) => freeOf(g.doors, x) && (!g.stairs || freeOf([g.stairs], x, 0.3)))
-        .map((x) => [0.52, 0.97].map((z) => <Seat key={`r${x}${z}`} x={x} z={z} y={Y.floor} />))}
+        .map((x) =>
+          [0.52, 0.97].map((z) => <AsientoConPasajero key={`r${x}${z}`} clave={`${g.modelo.id}r${x}${z}`} ocup={ocup} x={x} z={z} y={Y.floor} />),
+        )}
 
       {/* Piso superior (DD): losa, escalera y asientos */}
       {g.dd && (
@@ -605,10 +679,14 @@ function Interior({
                 color="#6b7280"
               />
             ))}
-          {g.rows2.map((x) => [-0.97, -0.52].map((z) => <Seat key={`u${x}${z}`} x={x} z={z} y={Y.deck} />))}
+          {g.rows2.map((x) =>
+            [-0.97, -0.52].map((z) => <AsientoConPasajero key={`u${x}${z}`} clave={`${g.modelo.id}u${x}${z}`} ocup={ocup} x={x} z={z} y={Y.deck} />),
+          )}
           {g.rows2
             .filter((x) => !g.stairs || freeOf([g.stairs], x, 0.3))
-            .map((x) => [0.52, 0.97].map((z) => <Seat key={`v${x}${z}`} x={x} z={z} y={Y.deck} />))}
+            .map((x) =>
+              [0.52, 0.97].map((z) => <AsientoConPasajero key={`v${x}${z}`} clave={`${g.modelo.id}v${x}${z}`} ocup={ocup} x={x} z={z} y={Y.deck} />),
+            )}
           {/* Luminarias del piso inferior */}
           {[-0.45, 0.45].map((z) => (
             <B key={`li${z}`} p={[0, Y.deck - 0.13, z]} s={[L - 2.6, 0.03, 0.08]} color="#fff6df" emissive="#ffe9b0" glow={light} />
@@ -616,8 +694,9 @@ function Interior({
         </>
       )}
 
-      {/* Puesto de conducción */}
+      {/* Puesto de conducción (el chofer siempre va en su lugar) */}
       <Seat x={g.driverX} z={-0.62} y={Y.floor} driver />
+      <Pasajero x={g.driverX} z={-0.62} y={Y.floor} clave="chofer" />
       <B p={[halfL - 0.38, Y.floor + 0.5, -0.55]} s={[0.45, 0.5, 1.1]} color={l.trim} />
       <mesh position={[halfL - 0.67, Y.floor + 0.88, -0.62]} rotation={[0, Math.PI / 2, 0.45]}>
         <torusGeometry args={[0.2, 0.025, 10, 28]} />
@@ -645,7 +724,7 @@ function Interior({
         <Cabin sensores={sensores} wc={estados.wc} />
       ) : (
         [g.cabin.x1 - 0.25, g.cabin.x0 + 0.55].map((x) =>
-          [-0.97, -0.52].map((z) => <Seat key={`t${x}${z}`} x={x} z={z} y={Y.floor} />),
+          [-0.97, -0.52].map((z) => <AsientoConPasajero key={`t${x}${z}`} clave={`${g.modelo.id}t${x}${z}`} ocup={ocup} x={x} z={z} y={Y.floor} />),
         )
       )}
 

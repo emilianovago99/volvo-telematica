@@ -80,7 +80,12 @@
     </script>
 </head>
 
-<body id="keycloak-bg" class="${properties.kcBodyClass!}">
+<body id="keycloak-bg" class="${properties.kcBodyClass!}"
+      data-tc-reiniciar="${url.loginRestartFlowUrl}"
+      data-tc-otp-segundos="${properties.tcOtpSegundos!'120'}"
+      data-tc-otp-texto="${msg("tcOtpTexto")}"
+      data-tc-otp-poco="${msg("tcOtpPoco")}"
+      data-tc-otp-agotado="${msg("tcOtpAgotado")}">
 
 <#-- Tema telematica: panel de presentación con el autobús del gemelo digital (render estático del
      modelo 3D del dashboard; no carga three.js en el login). El movimiento es solo CSS (ciudad, carril y
@@ -99,11 +104,20 @@
   </div>
   <div class="tc-hero__scene" aria-hidden="true">
     <div class="tc-hero__city"></div>
-    <div class="tc-hero__lanes"></div>
   </div>
+  <#-- La calle sigue la dirección del autobús en la imagen (perspectiva 3/4, ≈19°): se dibuja dentro del
+       mismo marco que la imagen para que las llantas siempre queden sobre su carril. -->
   <div class="tc-hero__stage" aria-hidden="true">
-    <div class="tc-hero__vehicle">
-      <img class="tc-hero__bus" src="${url.resourcesPath}/img/autobus.png" alt="" width="1200" height="585" decoding="async">
+    <div class="tc-hero__ancla">
+      <div class="tc-hero__road">
+        <div class="tc-hero__asfalto"><span class="tc-hero__linea"></span></div>
+      </div>
+      <span class="tc-hero__humo"><i></i><i></i><i></i></span>
+      <div class="tc-hero__vehicle">
+        <img class="tc-hero__bus" src="${url.resourcesPath}/img/autobus.png" alt="" width="1200" height="585" decoding="async">
+        <span class="tc-hero__faro tc-hero__faro--1"></span>
+        <span class="tc-hero__faro tc-hero__faro--2"></span>
+      </div>
     </div>
   </div>
   <p class="tc-hero__status" role="status" aria-live="polite" data-texto="${msg("tcHeroEntrando")}" data-boton="${msg("tcEntrando")}"></p>

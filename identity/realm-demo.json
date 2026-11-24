@@ -9,6 +9,7 @@
   "defaultLocale": "es",
   "registrationAllowed": false,
   "resetPasswordAllowed": false,
+  "accessCodeLifespanLogin": 300,
   "bruteForceProtected": true,
   "permanentLockout": false,
   "failureFactor": 5,

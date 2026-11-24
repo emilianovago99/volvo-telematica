@@ -340,17 +340,8 @@
   animation: tc-ciudad 48s linear infinite;
 }
 
-.tc-hero__lanes {
-  position: absolute;
-  left: 0;
-  bottom: 13%;
-  width: calc(100% + 88px);
-  height: 3px;
-  background: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.26) 0 40px, transparent 40px 88px);
-  animation: tc-carril 900ms linear infinite;
-}
-
 .tc-hero__vehicle {
+  position: relative; /* encima de la calle; referencia de los faros */
   animation: tc-suspension 1.6s ease-in-out infinite;
 }
 
@@ -366,10 +357,102 @@
   }
 }
 
-@keyframes tc-carril {
+/* ---- Calle en la dirección del autobús ----------------------------------------------------------
+   La imagen es una vista 3/4: el autobús avanza hacia abajo a la derecha con un ángulo de ≈19° (medido
+   sobre la línea de contacto de las llantas). La calle se dibuja en el marco de la imagen (.tc-hero__ancla,
+   contenedor de consultas: 1cqw = 1 % del ancho del autobús) y se gira ese mismo ángulo desde el punto de
+   apoyo de la llanta trasera; así las llantas quedan siempre sobre su carril, a cualquier tamaño. */
+.tc-hero__ancla {
+  position: relative;
+  width: min(100%, 420px);
+  container-type: inline-size;
+}
+
+.tc-hero__road {
+  --tc-road-angle: 19.1deg;
+  position: absolute;
+  left: 12.5%; /* llanta trasera: x = 150 / 1200 */
+  top: 52.5%; /*                  y = 307 / 585  */
+  width: 0;
+  height: 0;
+  transform: rotate(var(--tc-road-angle));
+}
+
+/* Dos carriles: el del autobús (de su lado cercano a su lado lejano, ≈11cqw) y el contrario, más banqueta. */
+.tc-hero__asfalto {
+  position: absolute;
+  left: -160cqw;
+  top: -27cqw;
+  width: 420cqw;
+  height: 30.5cqw;
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.04), rgb(0 0 0 / 0.10)),
+    #1e2b30;
+  border-top: 0.45cqw solid rgb(255 255 255 / 0.42);
+  border-bottom: 0.45cqw solid rgb(255 255 255 / 0.55);
+  box-shadow: 0 3.2cqw 0 0 rgb(255 255 255 / 0.10); /* banqueta del lado cercano */
+  /* Se desvanece hacia atrás (arriba a la izquierda), como si se perdiera en el horizonte. */
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, transparent 95cqw, #000 150cqw);
+  mask-image: linear-gradient(90deg, transparent 0, transparent 95cqw, #000 150cqw);
+}
+
+/* Línea central discontinua: avanza hacia atrás sobre la misma diagonal → el autobús avanza. */
+.tc-hero__linea {
+  position: absolute;
+  left: 0;
+  top: 12.6cqw;
+  width: calc(100% + 9cqw);
+  height: 0.55cqw;
+  background: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.62) 0 4.5cqw, transparent 4.5cqw 9cqw);
+  animation: tc-linea 700ms linear infinite;
+}
+
+@keyframes tc-linea {
   to {
-    transform: translateX(-88px);
+    transform: translateX(-9cqw);
   }
+}
+
+/* Faros (frente de la imagen): encendidos tenues; al arrancar destellan. */
+.tc-hero__faro {
+  position: absolute;
+  width: 7cqw;
+  height: 3.5cqw;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(255 250 220 / 0.95), rgb(255 240 190 / 0.35) 55%, transparent);
+  mix-blend-mode: screen;
+  opacity: 0.35;
+  pointer-events: none;
+  transition: opacity 180ms ease, scale 180ms ease;
+}
+
+.tc-hero__faro--1 {
+  left: 82.1%; /* 985 / 1200 */
+  top: 83.2%; /*  487 / 585  */
+}
+
+.tc-hero__faro--2 {
+  left: 89.6%; /* 1075 / 1200 */
+  top: 73.2%; /*  428 / 585   */
+}
+
+/* Escape (parte trasera): bocanadas solo al arrancar. */
+.tc-hero__humo {
+  position: absolute;
+  left: 3.8%;
+  top: 41%;
+  pointer-events: none;
+}
+
+.tc-hero__humo i {
+  position: absolute;
+  width: 5cqw;
+  height: 5cqw;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(230 236 240 / 0.55), transparent);
+  opacity: 0;
 }
 
 /* Suspensión: rebote corto e irregular, como en el pavimento. */
@@ -390,19 +473,21 @@
 }
 
 .tc-hero.tc-paused .tc-hero__city,
-.tc-hero.tc-paused .tc-hero__lanes,
+.tc-hero.tc-paused .tc-hero__linea,
 .tc-hero.tc-paused .tc-hero__vehicle,
 /* Error al entrar: la escena se queda quieta ("no arrancamos") hasta que el usuario vuelve a escribir. */
 .tc-hero.tc-detenido .tc-hero__city,
-.tc-hero.tc-detenido .tc-hero__lanes,
+.tc-hero.tc-detenido .tc-hero__linea,
 .tc-hero.tc-detenido .tc-hero__vehicle {
   animation-play-state: paused;
 }
 
-/* Al pulsar "Entrar": el camino acelera y el autobús arranca (tirón hacia atrás) y sale del panel.
-   El formulario se envía al terminar tc-arranque (hero.js). */
-.tc-hero.tc-saliendo .tc-hero__lanes {
-  animation-duration: 160ms;
+/* Al pulsar "Entrar" (botón o tecla Enter): faros, bocanada del escape, un pequeño "tirón" hacia atrás
+   (la suspensión se comprime) y el autobús acelera SIGUIENDO SU CALLE: hacia abajo a la derecha, creciendo
+   un poco porque se acerca a la cámara. El camino y la ciudad aceleran con él. El formulario se envía al
+   terminar tc-arranque (hero.js). */
+.tc-hero.tc-saliendo .tc-hero__linea {
+  animation-duration: 140ms;
 }
 
 .tc-hero.tc-saliendo .tc-hero__city {
@@ -410,24 +495,64 @@
 }
 
 .tc-hero.tc-saliendo .tc-hero__vehicle {
-  animation: tc-arranque 1000ms forwards;
+  animation: tc-arranque 1150ms forwards;
+}
+
+.tc-hero.tc-saliendo .tc-hero__faro {
+  opacity: 1;
+  scale: 1.35;
+}
+
+.tc-hero.tc-saliendo .tc-hero__humo i {
+  animation: tc-humo 900ms ease-out forwards;
+}
+
+.tc-hero.tc-saliendo .tc-hero__humo i:nth-child(2) {
+  animation-delay: 120ms;
+}
+
+.tc-hero.tc-saliendo .tc-hero__humo i:nth-child(3) {
+  animation-delay: 240ms;
 }
 
 .tc-hero.tc-saliendo .tc-hero__pause {
   visibility: hidden;
 }
 
+/* Desplazamientos en % del propio autobús: x 110 % → y 78 % mantiene la pendiente de 19°
+   (alto de la imagen = 0.4875 × ancho). */
 @keyframes tc-arranque {
   0% {
-    transform: translateX(0);
-    animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1);
+    transform: translate(0, 0) rotate(0) scale(1);
+    animation-timing-function: cubic-bezier(0.3, 0.6, 0.4, 1);
   }
-  14% {
-    transform: translateX(-14px) translateY(1px);
-    animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.35);
+  18% {
+    /* Tirón hacia atrás con la trompa levantada: el motor toma la carga. */
+    transform: translate(-1.6%, -1.1%) rotate(-0.9deg) scale(1);
+    animation-timing-function: cubic-bezier(0.55, 0, 0.85, 0.3);
+  }
+  30% {
+    transform: translate(1%, 0.7%) rotate(0.3deg) scale(1.01);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.4);
   }
   100% {
-    transform: translateX(120%);
+    transform: translate(110%, 78%) rotate(0.6deg) scale(1.18);
+    filter: blur(1.5px);
+  }
+}
+
+/* Bocanadas: salen del escape hacia atrás (arriba a la izquierda, contra la marcha) y se disipan. */
+@keyframes tc-humo {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.4);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-9cqw, -3.2cqw) scale(2.4);
   }
 }
 
@@ -553,7 +678,7 @@
 
 .tc-hero__bus {
   display: block;
-  width: min(100%, 420px);
+  width: 100%;
   height: auto;
   margin-bottom: -6px;
   filter: drop-shadow(0 18px 24px rgb(0 0 0 / 0.35));
@@ -618,8 +743,11 @@
     padding-bottom: 4vh;
   }
 
-  .tc-hero__bus {
+  .tc-hero__ancla {
     width: min(100%, 720px);
+  }
+
+  .tc-hero__bus {
     margin-bottom: 0;
   }
 
@@ -643,7 +771,8 @@
 
   .tc-hero__vehicle,
   .tc-hero__city,
-  .tc-hero__lanes {
+  .tc-hero__linea,
+  .tc-hero__humo i {
     animation: none;
   }
 
@@ -651,4 +780,74 @@
   .tc-hero__pause {
     display: none;
   }
+}
+
+/* ---- Tiempo límite para el código 2FA (otp.js) ------------------------------------------------ */
+.tc-otp-timer {
+  margin: 4px 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--tc-line);
+  border-radius: 8px;
+  background: var(--tc-canvas);
+}
+
+.tc-otp-timer__fila {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--tc-muted);
+}
+
+.tc-otp-timer__reloj {
+  font-size: 18px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--tc-ink);
+}
+
+.tc-otp-timer__barra {
+  height: 4px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--tc-chrome);
+}
+
+.tc-otp-timer__barra span {
+  display: block;
+  height: 100%;
+  background: var(--tc-accent);
+  transform-origin: left center;
+  transition: transform 250ms linear, background-color 200ms ease;
+}
+
+.tc-otp-timer__aviso {
+  margin: 0;
+  font-size: 13px;
+}
+
+.tc-otp-timer__aviso:not(:empty) {
+  margin-top: 8px;
+}
+
+.tc-otp-timer--poco .tc-otp-timer__reloj,
+.tc-otp-timer--poco .tc-otp-timer__aviso {
+  color: var(--tc-warn);
+}
+
+.tc-otp-timer--poco .tc-otp-timer__barra span {
+  background: var(--tc-warn);
+}
+
+.tc-otp-timer--agotado {
+  border-color: var(--tc-bad);
+  background: var(--tc-bad-soft);
+}
+
+.tc-otp-timer--agotado .tc-otp-timer__reloj,
+.tc-otp-timer--agotado .tc-otp-timer__aviso {
+  color: var(--tc-bad);
+  font-weight: 600;
 }
