@@ -14,7 +14,7 @@ from pathlib import Path
 
 import aiomqtt
 
-from volvo_edge.sensors import SensorSource, SimulatedSensors
+from volvo_edge.sensors import McuBridgeSensors, SensorSource, SimulatedSensors
 from volvo_edge.seq_store import SeqStore
 from volvo_edge.signing import compute_signature
 
@@ -26,6 +26,17 @@ BROKER_PORT = int(os.environ.get("EDGE_BROKER_PORT", "8883"))
 CRED_DIR = Path(os.environ.get("EDGE_CRED_DIR", "/etc/volvo-edge"))
 STATE_DIR = Path(os.environ.get("EDGE_STATE_DIR", "/var/lib/volvo-edge"))
 INTERVAL_S = float(os.environ.get("EDGE_INTERVAL_S", "5"))
+SENSOR_SOURCE = os.environ.get("EDGE_SENSOR_SOURCE", "simulated")
+
+
+def create_sensor_source(mode: str | None = None) -> SensorSource:
+    """Crea la fuente de sensores según EDGE_SENSOR_SOURCE (`simulated` o `mcu`)."""
+    selected = (os.environ.get("EDGE_SENSOR_SOURCE", "simulated") if mode is None else mode).strip().lower()
+    if selected == "simulated":
+        return SimulatedSensors()
+    if selected == "mcu":
+        return McuBridgeSensors()
+    raise ValueError(f"EDGE_SENSOR_SOURCE inválido: {selected!r} (valores válidos: 'simulated', 'mcu')")
 
 
 def build_message(bus_id: str, seq: int, lectura: dict, key: bytes) -> dict:
@@ -51,7 +62,8 @@ async def run(source: SensorSource) -> None:
     key = bytes.fromhex((CRED_DIR / "hmac.key").read_text().strip())
     seq = SeqStore(STATE_DIR / "seq")
     topic = f"volvo/buses/{BUS_ID}/telemetry"
-    # TODO(edge): buffer local cifrado (store-and-forward) cuando no haya conectividad.
+    # Nota: no se reenvían lecturas acumuladas tras una caída porque el backend exige
+    # |now - timestamp| <= 30 s (`fuera_de_ventana`). Al reconectar se toma una lectura fresca.
     while True:
         try:
             async with aiomqtt.Client(
@@ -59,14 +71,21 @@ async def run(source: SensorSource) -> None:
             ) as c:
                 logger.info("Conectado a %s:%s como %s", BROKER_HOST, BROKER_PORT, BUS_ID)
                 while True:
-                    msg = build_message(BUS_ID, seq.next(), source.read().as_payload(), key)
+                    try:
+                        lectura = (await asyncio.to_thread(source.read)).as_payload()
+                    except Exception as exc:
+                        logger.warning("Error leyendo sensores: %s; reintento en %ss", exc, INTERVAL_S)
+                        await asyncio.sleep(INTERVAL_S)
+                        continue
+                    # Se obtiene `seq` y se firma justo antes de publicar para garantizar timestamp fresco.
+                    msg = build_message(BUS_ID, seq.next(), lectura, key)
                     await c.publish(topic, json.dumps(msg, separators=(",", ":")), qos=1)
                     await asyncio.sleep(INTERVAL_S)
-        except aiomqtt.MqttError as exc:
+        except (aiomqtt.MqttError, OSError) as exc:
             logger.warning("MQTT: %s; reintento en 5 s", exc)
             await asyncio.sleep(5)
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    asyncio.run(run(SimulatedSensors()))
+    asyncio.run(run(create_sensor_source()))

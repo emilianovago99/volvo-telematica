@@ -2,17 +2,26 @@
 [Unit]
 Description=Volvo Telemática — publicador de sensores de carrocería
 After=network-online.target time-sync.target
-Wants=network-online.target
+Wants=network-online.target time-sync.target
 
 [Service]
 Type=simple
 User=volvo-edge
 Group=volvo-edge
+SupplementaryGroups=dialout
 Environment=EDGE_BUS_ID=VOLVO-9800-01
 # Sensores instalados en esta unidad (catálogo: docs/sensores-configurables.md). Vacío = prototipo.
 Environment=EDGE_SENSORES=ac_temp_c,wc_nivel_pct,wc_puerta_abierta
+Environment=EDGE_SENSOR_SOURCE=mcu
+Environment=EDGE_SERIAL_PORT=/dev/ttyHS1
+Environment=EDGE_SERIAL_BAUD=115200
+Environment=EDGE_CRED_DIR=/etc/volvo-edge
+Environment=EDGE_STATE_DIR=/var/lib/volvo-edge
 Environment=EDGE_BROKER_HOST=telematica.example.com
+Environment=EDGE_BROKER_PORT=8883
+Environment=EDGE_INTERVAL_S=5
 EnvironmentFile=-/etc/volvo-edge/edge.env
+EnvironmentFile=-/etc/default/volvo-edge
 WorkingDirectory=/opt/volvo-edge
 ExecStart=/opt/volvo-edge/.venv/bin/python -m volvo_edge.publisher
 Restart=always
@@ -27,6 +36,8 @@ ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=no
 DeviceAllow=/dev/ttyHS1 rw
+DeviceAllow=/dev/ttyACM0 rw
+DeviceAllow=/dev/ttyUSB0 rw
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes

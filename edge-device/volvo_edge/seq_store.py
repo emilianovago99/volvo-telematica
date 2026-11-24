@@ -16,8 +16,9 @@ class SeqStore:
     def next(self) -> int:
         self._value += 1
         tmp = self._path.with_suffix(".tmp")
-        tmp.write_text(str(self._value))
-        with tmp.open("rb") as fh:
+        with tmp.open("w", encoding="utf-8") as fh:
+            fh.write(str(self._value))
+            fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, self._path)  # escritura atómica: sobrevive a cortes de energía
         return self._value
