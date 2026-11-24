@@ -32,7 +32,8 @@ class ConnectionManager:
             self._clients.pop(ws, None)
 
     async def broadcast(self, event: LiveEnvelope) -> None:
-        text = event.model_dump_json()
+        # exclude_none: los sensores no instalados no viajan como null (minimización y menos tráfico).
+        text = event.model_dump_json(exclude_none=True)
         for ws, token in list(self._clients.items()):
             session = self._auth.session(token)
             if not session:

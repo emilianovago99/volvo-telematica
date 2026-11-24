@@ -15,7 +15,7 @@ import { useLiveTelemetry } from "./hooks/useLiveTelemetry";
 import { useNow } from "./hooks/useNow";
 import { useDemoSession, useSession, type Empresa, type SessionStatus, type User } from "./hooks/useSession";
 import { formatHora, formatRelativo } from "./lib/format";
-import { SENSORS, estadoSensor, puertaAbiertaSegundos, type Estado } from "./lib/sensors";
+import { SENSORS, estadoSensor, estadoZona, puertaAbiertaSegundos, sensoresPresentes } from "./lib/sensors";
 import type { TelemetryEvent } from "./types/telemetry";
 
 // Modo demo solo en desarrollo (`npm run dev` → http://localhost:5173/?demo): datos simulados y
@@ -91,6 +91,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
       status: !last ? "sin_datos" : hayAtencion(h) ? "atencion" : "normal",
       stale: !!last && now - Date.parse(last.received_at) > STALE_MS,
       ultima: last?.timestamp,
+      sensores: sensoresPresentes(last?.sensores).length,
       alertas: alerts.filter((a) => a.bus_id === id).length,
     };
   };
@@ -135,14 +136,16 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   // Un único aviso para lectores de pantalla con la alerta más reciente (no un live region por fila).
   const ultimaAlerta = alerts[0];
 
-  const wc: Estado | undefined =
-    s &&
-    (estadoSensor("wc_nivel_pct", s) === "atencion" || estadoSensor("wc_puerta_abierta", s, puertaSeg) === "atencion"
-      ? "atencion"
-      : "normal");
+  // Estado por zona del autobús; undefined si la unidad no tiene sensores en esa zona.
   const estados = {
     ac: s && estadoSensor("ac_temp_c", s),
-    wc,
+    wc:
+      s &&
+      estadoZona([
+        estadoSensor("wc_nivel_pct", s),
+        estadoSensor("wc_puerta_abierta", s, puertaSeg),
+        estadoSensor("wc_agua_pct", s),
+      ]),
     luz: s && estadoSensor("luz_interior_lux", s),
   };
 
@@ -215,7 +218,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
           <div className="space-y-6">
             <div className="grid gap-6 lg:grid-cols-3">
               <div className="lg:col-span-2">
-                <TwinCard sensores={s} estados={estados} />
+                <TwinCard busId={busId} sensores={s} estados={estados} />
               </div>
 
               <div className="space-y-4">

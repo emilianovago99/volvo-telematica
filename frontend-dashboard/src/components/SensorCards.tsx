@@ -1,17 +1,34 @@
 import type { ReactNode } from "react";
 import { formatDuracion } from "../lib/format";
-import { SENSORS, estadoSensor, formatValor, type SensorKey } from "../lib/sensors";
+import { estadoSensor, formatValor, sensoresPresentes, type SensorKey } from "../lib/sensors";
 import type { Sensores } from "../types/telemetry";
-import { IconBulb, IconDoor, IconTank, IconThermo, IconWarning } from "./icons";
+import {
+  IconBulb,
+  IconDoor,
+  IconDroplet,
+  IconExit,
+  IconExtinguisher,
+  IconTank,
+  IconTap,
+  IconThermo,
+  IconWarning,
+  IconWind,
+} from "./icons";
 
 const ICON: Record<SensorKey, ReactNode> = {
   ac_temp_c: <IconThermo />,
   wc_nivel_pct: <IconTank />,
   wc_puerta_abierta: <IconDoor />,
   luz_interior_lux: <IconBulb />,
+  cabina_temp_c: <IconThermo />,
+  cabina_humedad_pct: <IconDroplet />,
+  cabina_co2_ppm: <IconWind />,
+  wc_agua_pct: <IconTap />,
+  extintor_presion_ok: <IconExtinguisher />,
+  salida_emergencia_abierta: <IconExit />,
 };
 
-/** Cuatro indicadores de la última lectura, con rango de referencia y estado en texto. */
+/** Indicadores de la última lectura (solo los sensores que reporta la unidad), con rango y estado en texto. */
 export function SensorCards({
   sensores,
   puertaSeg,
@@ -21,9 +38,14 @@ export function SensorCards({
   puertaSeg: number;
   stale: boolean;
 }) {
+  const presentes = sensoresPresentes(sensores);
+  if (!sensores) return null;
+  if (presentes.length === 0) {
+    return <p className="rounded-lg bg-canvas px-3 py-2 text-sm text-muted">Esta unidad no reporta sensores de carrocería.</p>;
+  }
   return (
     <dl className={`grid grid-cols-2 gap-3 ${stale ? "opacity-60" : ""}`}>
-      {SENSORS.map((m) => {
+      {presentes.map((m) => {
         const atencion = !!sensores && estadoSensor(m.key, sensores, puertaSeg) === "atencion";
         const nota =
           m.key === "wc_puerta_abierta" && puertaSeg > 0 ? `Abierta hace ${formatDuracion(puertaSeg)}` : `Rango ${m.rango}`;
@@ -44,7 +66,7 @@ export function SensorCards({
               </span>
               {sensores && m.unit && <span className="ml-1 text-sm text-muted">{m.unit}</span>}
 
-              {m.key === "wc_nivel_pct" && sensores && (
+              {m.key === "wc_nivel_pct" && sensores.wc_nivel_pct != null && (
                 <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-canvas" aria-hidden>
                   <span
                     className={`block h-full rounded-full ${atencion ? "bg-warn" : "bg-accent"}`}

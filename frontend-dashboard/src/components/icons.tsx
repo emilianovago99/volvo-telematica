@@ -90,3 +90,54 @@ export const IconBus = (p: P) => (
     <path d="M4 11h16M8 17.5V20M16 17.5V20M7.5 14.5h.1M16.5 14.5h.1" />
   </svg>
 );
+export const IconExpand = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+  </svg>
+);
+export const IconCollapse = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+  </svg>
+);
+export const IconPlus = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+);
+export const IconMinus = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M5 12h14" />
+  </svg>
+);
+export const IconReset = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5" />
+  </svg>
+);
+export const IconDroplet = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 3.5s6 6.4 6 10.5a6 6 0 0 1-12 0c0-4.1 6-10.5 6-10.5Z" />
+  </svg>
+);
+export const IconWind = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3M3 12h7" />
+  </svg>
+);
+export const IconTap = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M5 9h9a3 3 0 0 1 3 3v2M9 9V6h4M7 6h8M17 18.5v.1" strokeWidth={1.8} />
+  </svg>
+);
+export const IconExtinguisher = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="8" y="8" width="7" height="13" rx="2" />
+    <path d="M11.5 8V5.5M11.5 5.5h4l2 2M10 4h3" />
+  </svg>
+);
+export const IconExit = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M14 4h5v16h-5M10 8l4 4-4 4M14 12H4" />
+  </svg>
+);

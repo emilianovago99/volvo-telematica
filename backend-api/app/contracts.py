@@ -6,7 +6,7 @@ Mantener sincronizado con shared/contracts/telemetry.schema.json.
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StrictInt
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
 BUS_ID_PATTERN = r"^[A-Z0-9][A-Z0-9-]{2,31}$"
 TOPIC_PREFIX = "volvo/buses/"
@@ -16,12 +16,43 @@ Number = Annotated[float, Field(allow_inf_nan=False)]
 
 
 class Sensores(BaseModel):
+    """Catálogo CERRADO de sensores de carrocería (ver docs/sensores-configurables.md).
+
+    Cada unidad envía solo los sensores que tiene instalados (mínimo uno). Un sensor no instalado se
+    OMITE: `null` explícito se rechaza, igual que cualquier clave fuera del catálogo (extra="forbid").
+    """
+
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    ac_temp_c: Annotated[Number, Field(ge=-40, le=85)]
-    wc_nivel_pct: Annotated[Number, Field(ge=0, le=100)]
-    wc_puerta_abierta: StrictBool
-    luz_interior_lux: Annotated[Number, Field(ge=0, le=100_000)]
+    # Prototipo (los que envía hoy el Arduino UNO Q)
+    ac_temp_c: Annotated[Number, Field(ge=-40, le=85)] | None = None
+    wc_nivel_pct: Annotated[Number, Field(ge=0, le=100)] | None = None
+    wc_puerta_abierta: StrictBool | None = None
+    # Resto del catálogo
+    luz_interior_lux: Annotated[Number, Field(ge=0, le=100_000)] | None = None
+    cabina_temp_c: Annotated[Number, Field(ge=-40, le=85)] | None = None
+    cabina_humedad_pct: Annotated[Number, Field(ge=0, le=100)] | None = None
+    cabina_co2_ppm: Annotated[Number, Field(ge=0, le=10_000)] | None = None
+    wc_agua_pct: Annotated[Number, Field(ge=0, le=100)] | None = None
+    extintor_presion_ok: StrictBool | None = None
+    salida_emergencia_abierta: StrictBool | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _sin_nulos(cls, data: Any) -> Any:
+        if isinstance(data, dict) and any(v is None for v in data.values()):
+            raise ValueError("un sensor no instalado se omite; null no es un valor válido")
+        return data
+
+    @model_validator(mode="after")
+    def _al_menos_uno(self) -> "Sensores":
+        if all(getattr(self, name) is None for name in type(self).model_fields):
+            raise ValueError("la lectura debe incluir al menos un sensor")
+        return self
+
+    def instalados(self) -> dict[str, float | bool]:
+        """Solo los sensores presentes en la lectura."""
+        return self.model_dump(exclude_none=True)
 
 
 class TelemetryMessage(BaseModel):

@@ -3,11 +3,24 @@
 
 export type Severidad = "info" | "advertencia" | "critica";
 
+/**
+ * Lectura de sensores. Cada autobús puede tener instalado solo un subconjunto del catálogo
+ * (p. ej. un urbano sin sanitario): un sensor ausente llega omitido o como null.
+ * Ver docs/sensores-configurables.md.
+ */
 export interface Sensores {
-  ac_temp_c: number;
-  wc_nivel_pct: number;
-  wc_puerta_abierta: boolean;
-  luz_interior_lux: number;
+  // Prototipo (los que envía hoy el Arduino UNO Q)
+  ac_temp_c?: number | null;
+  wc_nivel_pct?: number | null;
+  wc_puerta_abierta?: boolean | null;
+  // Resto del catálogo
+  luz_interior_lux?: number | null;
+  cabina_temp_c?: number | null;
+  cabina_humedad_pct?: number | null;
+  cabina_co2_ppm?: number | null;
+  wc_agua_pct?: number | null;
+  extintor_presion_ok?: boolean | null;
+  salida_emergencia_abierta?: boolean | null;
 }
 
 export interface TelemetryEvent {
@@ -24,15 +37,15 @@ export interface AlertEvent {
   tipo: string;
   severidad: Severidad;
   mensaje: string;
-  valor: number | null;
+  valor?: number | null; // el backend omite los campos nulos (exclude_none)
   creada_en: string;
 }
 
 export interface SecurityEvent {
   tipo: string;
   severidad: Severidad;
-  bus_id: string | null;
-  topico: string | null;
+  bus_id?: string | null;
+  topico?: string | null;
   ocurrido_en: string;
   detalle: Record<string, unknown>;
 }

@@ -16,7 +16,6 @@ from app.main import app
 from app.security.auth import AuthService, Principal, Session, load_assignments
 from app.ws.manager import ConnectionManager
 
-
 ASSIGNMENTS = {
     "empresas": {
         "omnibus": {"nombre": "Omnibus", "buses": ["VOLVO-9800-01", "VOLVO-9800-02"]},
