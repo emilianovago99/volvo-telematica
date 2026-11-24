@@ -25,8 +25,10 @@ services:
         PW_CHOFER_OTRO="$$(cat /run/secrets/keycloak/pw_chofer-otro)";
         /opt/keycloak/bin/kc.sh --profile=dev import --file /opt/keycloak/data/import/realm-demo.json --override false
         && exec /opt/keycloak/bin/kc.sh start-dev
+    # !override reemplaza TODA la lista del compose base: repetir aquí cualquier montaje nuevo de keycloak.
     volumes: !override
       - ./deploy/realm-prod.json:/opt/keycloak/data/import/realm-demo.json:ro,Z
+      - ./identity/themes/telematica:/opt/keycloak/themes/telematica:ro,Z
       - ./secrets/keycloak:/run/secrets/keycloak:ro,Z
       - keycloak-data:/opt/keycloak/data
 
