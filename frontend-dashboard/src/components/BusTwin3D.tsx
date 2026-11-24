@@ -1,18 +1,28 @@
 import { ContactShadows, Html, OrbitControls, RoundedBox, useTexture } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Suspense, useEffect, useMemo, useRef, type MutableRefObject, type ReactNode } from "react";
-import { CanvasTexture, SRGBColorSpace, Vector3 } from "three";
+import {
+  createContext,
+  Suspense,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  type MutableRefObject,
+  type ReactNode,
+} from "react";
+import { CanvasTexture, Shape, SRGBColorSpace, Vector3 } from "three";
 import logoUrl from "../assets/gatos-negros.jpg";
+import { LIBREAS, MODELOS, type Librea, type Modelo } from "../lib/flota";
 import { THRESHOLDS, estadoSensor, estadoZona, formatValor, tieneSensor, type Estado } from "../lib/sensors";
 import type { Sensores } from "../types/telemetry";
 
 /**
- * Gemelo digital del autobús urbano (12 m), modelado de forma procedural (sin modelos externos:
- * el CSP solo permite recursos propios).
- *  - Vista exterior: carrocería completa con ventanas, puertas, ruedas, faros, equipo de A/C en techo
- *    rotulación VOLVO (frente, costados y trasera) y el escudo de los Gatos Negros (costados y trasera).
- *  - Vista interior: se retiran techo y costado derecho para ver asientos, pasamanos, cabina del
- *    sanitario (puerta y nivel del tanque), ductos de A/C y luminarias, que reaccionan a los sensores.
+ * Gemelo digital de un autobús foráneo Volvo 9800 (4x2 / 6x2, un piso) o 9800 DD (dos pisos), modelado
+ * de forma procedural (sin modelos externos: el CSP solo permite recursos propios).
+ *  - La geometría (largo, ejes, pisos, puertas) sale del MODELO de la unidad (lib/flota.ts).
+ *  - Los colores, franjas, escudo y rotulación salen de la LIBREA de su empresa (lib/flota.ts).
+ *  - Vista interior: se retiran techo y costado derecho para ver asientos, cabina del sanitario (puerta y
+ *    nivel), ductos de A/C y luminarias, que reaccionan a los sensores instalados.
  * Ejes: +x = frente, +y = arriba, +z = costado derecho (puertas). Unidades en metros.
  */
 
@@ -23,56 +33,109 @@ export interface TwinApi {
   reset: () => void; // vuelve al encuadre de la vista actual
 }
 const MIN_DIST = 5;
-const MAX_DIST = 28;
+const MAX_DIST = 34;
 type V3 = [number, number, number];
 type Range = [number, number];
 
-// ---------------------------------------------------------------- Dimensiones
-const HALF_L = 6;
 const W = 2.5;
 const HALF_W = W / 2;
-const Y = { skirt: 0.32, belt: 1.0, win0: 1.25, win1: 2.6, top: 3.0, floor: 0.75 };
-const WHEELS_X = [3.9, -3.4];
-const WHEEL_GAPS: Range[] = WHEELS_X.map((x) => [x - 0.62, x + 0.62]);
-const DOORS: Range[] = [
-  [4.35, 5.35], // delantera
-  [-0.25, 0.85], // central
-];
-const PILLARS_X = [-5.3, -3.8, -2.3, -0.8, 1.6, 3.1, 4.0];
 
-// ---------------------------------------------------------------- Materiales (colores)
-// Librea dorado champaña con detalles negros (referencia: autobús del equipo).
+// ---------------------------------------------------------------- Geometría por modelo
+interface Geo {
+  modelo: Modelo;
+  halfL: number;
+  dd: boolean;
+  /** Alturas: faldón, cintura, ventanas del piso inferior, techo y pisos (deck/up* solo en dos pisos). */
+  Y: { skirt: number; belt: number; win0: number; win1: number; top: number; floor: number; deck: number; up0: number; up1: number };
+  wheelsX: number[];
+  wheelGaps: Range[];
+  doors: Range[]; // costado derecho
+  pillars: number[];
+  rows: number[]; // filas de asientos del piso inferior
+  rows2: number[]; // filas del piso superior (DD)
+  stairs?: Range; // escalera junto a la puerta central (DD)
+  cabin: { x0: number; x1: number; hinge: number };
+  driverX: number;
+  ceiling: number; // altura del techo interior donde van ductos y luminarias
+}
+
+function makeGeo(modelo: Modelo): Geo {
+  const halfL = modelo.largo / 2;
+  const dd = modelo.pisos === 2;
+  const top = dd ? 4.0 : 3.0;
+  const Y = dd
+    ? { skirt: 0.32, belt: 1.0, win0: 1.25, win1: 2.0, top, floor: 0.75, deck: 2.3, up0: 2.45, up1: 3.65 }
+    : { skirt: 0.32, belt: 1.0, win0: 1.25, win1: 2.6, top, floor: 0.75, deck: 0, up0: 0, up1: 0 };
+
+  // Voladizo delantero de foráneo: el eje delantero queda detrás de la puerta.
+  const front = halfL - 2.9;
+  const rear = modelo.ejes === 3 ? [-(halfL - 3.7), -(halfL - 2.35)] : [-(halfL - 2.6)];
+  const wheelsX = [front, ...rear];
+  const wheelGaps: Range[] = wheelsX.map((x) => [x - 0.62, x + 0.62]);
+
+  const doors: Range[] = [[halfL - 1.55, halfL - 0.6]];
+  let stairs: Range | undefined;
+  if (dd) {
+    doors.push([halfL - 6.0, halfL - 5.0]); // puerta central del DD
+    stairs = [halfL - 6.3, halfL - 4.7];
+  }
+
+  const inDoor = (x: number, m = 0.45) => doors.some(([a, b]) => x > a - m && x < b + m);
+  const pillars: number[] = [];
+  for (let x = -halfL + 0.8; x < halfL - 2.0; x += 1.45) if (!inDoor(x, 0.1)) pillars.push(Number(x.toFixed(2)));
+
+  const rows: number[] = [];
+  for (let x = -halfL + 2.0; x <= halfL - 2.25; x += 0.85) rows.push(Number(x.toFixed(2)));
+  const rows2: number[] = [];
+  if (dd) for (let x = -halfL + 0.7; x <= halfL - 0.9; x += 0.85) rows2.push(Number(x.toFixed(2)));
+
+  return {
+    modelo,
+    halfL,
+    dd,
+    Y,
+    wheelsX,
+    wheelGaps,
+    doors,
+    pillars,
+    rows: dd ? rows.filter((x) => !stairs || x < stairs[0] - 0.3 || x > stairs[1] + 0.3) : rows,
+    rows2,
+    stairs,
+    cabin: { x0: -halfL + 0.08, x1: -halfL + 1.5, hinge: -halfL + 0.8 },
+    driverX: halfL - 1.0,
+    ceiling: top,
+  };
+}
+
+const GeoCtx = createContext<Geo>(makeGeo(MODELOS["9800-4x2"]));
+const LibreaCtx = createContext<Librea>(LIBREAS.generica);
+const useGeo = () => useContext(GeoCtx);
+const useLibrea = () => useContext(LibreaCtx);
+
+// ---------------------------------------------------------------- Colores fijos (interior y estados)
 const C = {
-  body: "#c9b27c", // pintura dorada
-  skirt: "#b59c66", // faldón, un tono más oscuro
-  stripe: "#15171a", // franja negra (como la rotulación)
-  trim: "#16181b", // pilares, marcos, defensas
-  glass: "#0f161b", // vidrio polarizado oscuro
   chassis: "#2e333a",
-  level: "#0b6b7d", // = --color-accent (indicador de nivel)
   tire: "#1d2126",
-  rim: "#e3e6ea", // rin cromado
   floor: "#4a5058",
   seat: "#35505c",
-  pole: "#d9a400",
   wcWall: "#e7ebee",
+  level: "#0b6b7d", // = --color-accent (indicador de nivel)
   ok: "#1a6b40", // = --color-ok
-  warn: "#c2560f", // naranja (≠ dorado de la carrocería), ≥ 3:1 sobre el fondo del panel
+  warn: "#c2560f", // naranja: se distingue del dorado y del azul de las libreas; ≥ 3:1 sobre el fondo
   idle: "#aab1ba",
 };
-
-/** Pintura metalizada de la carrocería. */
-const PAINT = { color: C.body, rough: 0.35, metal: 0.25 } as const;
-const PAINT_LOW = { color: C.skirt, rough: 0.4, metal: 0.25 } as const;
 
 const stateColor = (e: Estado | undefined) => (e === undefined ? C.idle : e === "atencion" ? C.warn : C.ok);
 const stateText = (e: Estado | undefined) =>
   e === undefined ? "sin datos" : e === "atencion" ? "requiere atención" : "normal";
 
-const CAMERA: Record<TwinView, { pos: Vector3; look: Vector3 }> = {
-  exterior: { pos: new Vector3(11, 5.2, 11), look: new Vector3(0, 1.5, 0) },
-  interior: { pos: new Vector3(3, 10.5, 9), look: new Vector3(-0.3, 1.1, 0) },
-};
+function camaras(g: Geo): Record<TwinView, { pos: Vector3; look: Vector3 }> {
+  const d = g.halfL * 1.7;
+  return {
+    exterior: { pos: new Vector3(d, 5.2 + (g.dd ? 1.2 : 0), d), look: new Vector3(0, g.Y.top / 2, 0) },
+    interior: { pos: new Vector3(3, 10.5 + (g.dd ? 1.8 : 0), 9 + (g.halfL - 6)), look: new Vector3(-0.3, g.dd ? 2.4 : 1.1, 0) },
+  };
+}
 
 // ---------------------------------------------------------------- Primitivas
 interface BoxProps {
@@ -109,9 +172,13 @@ function Panel({ x, y, z, d = 0.06, ...rest }: { x: Range; y: Range; z: number; 
   return <B p={[(x[0] + x[1]) / 2, (y[0] + y[1]) / 2, z]} s={[x[1] - x[0], y[1] - y[0], d]} {...rest} />;
 }
 
-const Glass = (props: { x: Range; y: Range; z: number }) => (
-  <Panel {...props} d={0.04} color={C.glass} rough={0.08} metal={0.4} opacity={0.62} />
-);
+/** Pintura metalizada. */
+const paint = (color: string) => ({ color, rough: 0.35, metal: 0.25 });
+
+function Glass(props: { x: Range; y: Range; z: number }) {
+  const l = useLibrea();
+  return <Panel {...props} d={0.04} color={l.vidrio} rough={0.08} metal={0.4} opacity={0.62} />;
+}
 
 /** Divide [from, to] quitando los huecos dados (ruedas, puertas). */
 function segments(from: number, to: number, gaps: Range[]): Range[] {
@@ -126,43 +193,104 @@ function segments(from: number, to: number, gaps: Range[]): Range[] {
 }
 
 // ---------------------------------------------------------------- Carrocería
+/** Banda de ventanas con pilares entre y0 y y1. */
+function WindowBand({ z, y, gaps }: { z: number; y: Range; gaps: Range[] }) {
+  const g = useGeo();
+  const l = useLibrea();
+  const inGap = (x: number) => gaps.some(([a, b]) => x > a - 0.1 && x < b + 0.1);
+  return (
+    <>
+      {segments(-g.halfL, g.halfL, gaps).map((r) => (
+        <Glass key={`g${r[0]}`} x={r} y={y} z={z} />
+      ))}
+      {g.pillars.filter((x) => !inGap(x)).map((x) => (
+        <Panel key={`p${x}`} x={[x - 0.05, x + 0.05]} y={y} z={z} d={0.08} color={l.trim} />
+      ))}
+    </>
+  );
+}
+
+/** Franjas diagonales (librea Omnibus): suben hacia atrás sin pasar sobre los huecos de las ruedas. */
+function Franjas({ z }: { z: number }) {
+  const g = useGeo();
+  const l = useLibrea();
+  const shapes = useMemo(() => {
+    if (!l.franjas) return [];
+    const rearGapMax = Math.max(...g.wheelGaps.filter(([, b]) => b < 0).map(([, b]) => b));
+    const y0 = g.Y.skirt + 0.04;
+    const y1 = g.Y.win0 - 0.1;
+    const dx = -2.2; // desplazamiento hacia atrás de la parte alta
+    // El borde trasero debe cruzar x = rearGapMax ya por encima de la cintura (fuera del hueco de la rueda).
+    const x0Min = rearGapMax - (dx * (g.Y.belt - y0)) / (y1 - y0) + 0.12;
+    const sign = z > 0 ? 1 : -1; // el costado izquierdo se dibuja girado 180°: se invierte x
+    return l.franjas.map((color, i) => {
+      const x0 = x0Min + i * 0.75;
+      const t = 0.55;
+      const s = new Shape();
+      s.moveTo(sign * x0, y0);
+      s.lineTo(sign * (x0 + t), y0);
+      s.lineTo(sign * (x0 + t + dx), y1);
+      s.lineTo(sign * (x0 + dx), y1);
+      s.closePath();
+      return { shape: s, color };
+    });
+  }, [g, l, z]);
+  return (
+    <group position={[0, 0, z + Math.sign(z) * 0.036]} rotation={[0, z > 0 ? 0 : Math.PI, 0]}>
+      {shapes.map(({ shape, color }, i) => (
+        <mesh key={i}>
+          <shapeGeometry args={[shape]} />
+          <meshStandardMaterial color={color} roughness={0.4} metalness={0.2} polygonOffset polygonOffsetFactor={-1} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 function Side({ z, doors, cut }: { z: number; doors: Range[]; cut: boolean }) {
+  const g = useGeo();
+  const l = useLibrea();
+  const { Y, halfL } = g;
   const out = Math.sign(z) * 0.035;
-  const skirt = segments(-HALF_L, HALF_L, [...WHEEL_GAPS, ...doors]);
-  const belt = segments(-HALF_L, HALF_L, doors);
-  const inDoor = (x: number) => doors.some(([a, b]) => x > a - 0.1 && x < b + 0.1);
+  const skirt = segments(-halfL, halfL, [...g.wheelGaps, ...doors]);
+  const belt = segments(-halfL, halfL, doors);
+  const lineaY: Range = l.linea.altura === "alta" ? [Y.win0 - 0.07, Y.win0 - 0.03] : [Y.belt + 0.05, Y.belt + 0.15];
+  const doorTop = cut ? Y.win0 : Y.win1;
   return (
     <group>
       {skirt.map((r) => (
-        <Panel key={`s${r[0]}`} x={r} y={[Y.skirt, Y.belt]} z={z} {...PAINT_LOW} />
+        <Panel key={`s${r[0]}`} x={r} y={[Y.skirt, Y.belt]} z={z} {...paint(l.baja)} />
       ))}
       {belt.map((r) => (
-        <Panel key={`b${r[0]}`} x={r} y={[Y.belt, Y.win0]} z={z} {...PAINT} />
+        <Panel key={`b${r[0]}`} x={r} y={[Y.belt, Y.win0]} z={z} {...paint(l.baja)} />
       ))}
-      {/* Franja de color a lo largo del costado */}
+      {/* Línea a lo largo del costado */}
       {belt.map((r) => (
-        <Panel key={`l${r[0]}`} x={r} y={[Y.belt + 0.05, Y.belt + 0.15]} z={z + out} d={0.01} color={C.stripe} rough={0.4} />
+        <Panel key={`l${r[0]}`} x={r} y={lineaY} z={z + out} d={0.01} color={l.linea.color} rough={0.4} />
       ))}
+      <Franjas z={z} />
       {!cut && (
         <>
-          {belt.map((r) => (
-            <Glass key={`g${r[0]}`} x={r} y={[Y.win0, Y.win1]} z={z} />
-          ))}
-          {PILLARS_X.filter((x) => !inDoor(x)).map((x) => (
-            <Panel key={`p${x}`} x={[x - 0.05, x + 0.05]} y={[Y.win0, Y.win1]} z={z} d={0.08} color={C.trim} />
-          ))}
-          <Panel x={[-HALF_L, HALF_L]} y={[Y.win1, Y.top]} z={z} {...PAINT} />
+          <WindowBand z={z} y={[Y.win0, Y.win1]} gaps={doors} />
+          {g.dd ? (
+            <>
+              <Panel x={[-halfL, halfL]} y={[Y.win1, Y.up0]} z={z} {...paint(l.alta)} />
+              <WindowBand z={z} y={[Y.up0, Y.up1]} gaps={[]} />
+              <Panel x={[-halfL, halfL]} y={[Y.up1, Y.top]} z={z} {...paint(l.alta)} />
+            </>
+          ) : (
+            <Panel x={[-halfL, halfL]} y={[Y.win1, Y.top]} z={z} {...paint(l.alta)} />
+          )}
         </>
       )}
       {/* Puertas de doble hoja (en vista interior se recortan a la altura de la cintura) */}
       {doors.map(([a, b]) => {
-        const top = cut ? Y.win0 : Y.win1;
         const mid = (a + b) / 2;
         return (
           <group key={`d${a}`}>
-            <Glass x={[a + 0.03, b - 0.03]} y={[Y.skirt + 0.04, top]} z={z} />
-            <Panel x={[mid - 0.03, mid + 0.03]} y={[Y.skirt + 0.04, top]} z={z + out / 2} d={0.03} color={C.trim} />
-            <Panel x={[a, b]} y={[Y.skirt, Y.skirt + 0.06]} z={z} d={0.08} color={C.trim} />
+            <Glass x={[a + 0.03, b - 0.03]} y={[Y.skirt + 0.04, doorTop]} z={z} />
+            <Panel x={[mid - 0.03, mid + 0.03]} y={[Y.skirt + 0.04, doorTop]} z={z + out / 2} d={0.03} color={l.trim} />
+            <Panel x={[a, b]} y={[Y.skirt, Y.skirt + 0.06]} z={z} d={0.08} color={l.trim} />
           </group>
         );
       })}
@@ -171,27 +299,43 @@ function Side({ z, doors, cut }: { z: number; doors: Range[]; cut: boolean }) {
 }
 
 function Front() {
-  const x = HALF_L;
+  const g = useGeo();
+  const l = useLibrea();
+  const { Y } = g;
+  const x = g.halfL;
+  const glass = { color: l.vidrio, rough: 0.08, metal: 0.4, opacity: 0.5 };
+  const mirrorY = g.dd ? 2.3 : 2.45;
   return (
     <group>
-      <B p={[x, (Y.skirt + 1.1) / 2, 0]} s={[0.06, 1.1 - Y.skirt, W]} {...PAINT} />
-      <B p={[x + 0.04, 0.42, 0]} s={[0.1, 0.2, W + 0.04]} {...PAINT_LOW} />
-      <B p={[x, 1.92, 0]} s={[0.04, 1.64, W - 0.12]} color={C.glass} rough={0.08} metal={0.4} opacity={0.5} />
-      {/* Letrero de ruta */}
-      <B p={[x, 2.87, 0]} s={[0.06, 0.26, W]} color={C.trim} />
-      <B p={[x + 0.035, 2.87, 0]} s={[0.01, 0.14, 1.6]} color="#06210f" emissive="#22c55e" glow={0.9} />
+      <B p={[x, (Y.skirt + 1.1) / 2, 0]} s={[0.06, 1.1 - Y.skirt, W]} {...paint(l.baja)} />
+      <B p={[x + 0.04, 0.42, 0]} s={[0.1, 0.2, W + 0.04]} {...paint(l.baja)} />
+      {g.dd ? (
+        <>
+          {/* Parabrisas inferior, franja entre pisos con letrero y parabrisas panorámico superior */}
+          <B p={[x, 1.6, 0]} s={[0.04, 1.0, W - 0.12]} {...glass} />
+          <B p={[x, (2.1 + Y.up0) / 2, 0]} s={[0.06, Y.up0 - 2.1, W]} {...paint(l.alta)} />
+          <B p={[x + 0.035, 2.27, 0]} s={[0.01, 0.14, 1.6]} color="#111" emissive={l.letrero} glow={0.9} />
+          <B p={[x, (Y.up0 + Y.top - 0.15) / 2, 0]} s={[0.04, Y.top - 0.15 - Y.up0, W - 0.12]} {...glass} />
+          <B p={[x, Y.top - 0.075, 0]} s={[0.06, 0.15, W]} {...paint(l.alta)} />
+        </>
+      ) : (
+        <>
+          <B p={[x, (1.1 + Y.top - 0.26) / 2, 0]} s={[0.04, Y.top - 0.26 - 1.1, W - 0.12]} {...glass} />
+          <B p={[x, Y.top - 0.13, 0]} s={[0.06, 0.26, W]} color={l.trim} />
+          <B p={[x + 0.035, Y.top - 0.13, 0]} s={[0.01, 0.14, 1.6]} color="#111" emissive={l.letrero} glow={0.9} />
+        </>
+      )}
       {/* Faros */}
       {[-0.85, 0.85].map((z) => (
         <B key={z} p={[x + 0.035, 0.72, z]} s={[0.02, 0.14, 0.34]} color="#ffffff" emissive="#fff8e0" glow={0.8} />
       ))}
-      {/* Franja frontal */}
-      <B p={[x + 0.035, Y.belt + 0.1, 0]} s={[0.01, 0.1, W]} color={C.stripe} />
+      <B p={[x + 0.035, Y.belt + 0.1, 0]} s={[0.01, 0.1, W]} color={l.linea.color} />
       {/* Espejos retrovisores colgantes */}
       {[-1, 1].map((side) => (
         <group key={side}>
-          <B p={[x + 0.2, 2.8, side * 1.2]} s={[0.4, 0.04, 0.04]} color={C.trim} />
-          <B p={[x + 0.4, 2.45, side * 1.32]} s={[0.05, 0.7, 0.04]} color={C.trim} />
-          <B p={[x + 0.4, 2.0, side * 1.32]} s={[0.08, 0.5, 0.2]} color={C.trim} rough={0.4} />
+          <B p={[x + 0.2, mirrorY + 0.35, side * 1.2]} s={[0.4, 0.04, 0.04]} color={l.trim} />
+          <B p={[x + 0.4, mirrorY, side * 1.32]} s={[0.05, 0.7, 0.04]} color={l.trim} />
+          <B p={[x + 0.4, mirrorY - 0.45, side * 1.32]} s={[0.08, 0.5, 0.2]} color={l.trim} rough={0.4} />
         </group>
       ))}
     </group>
@@ -199,70 +343,113 @@ function Front() {
 }
 
 function Rear() {
-  const x = -HALF_L;
+  const g = useGeo();
+  const l = useLibrea();
+  const { Y } = g;
+  const x = -g.halfL;
+  const winY = g.dd ? 3.2 : 2.25;
   return (
     <group>
-      <B p={[x, (Y.skirt + Y.top) / 2, 0]} s={[0.06, Y.top - Y.skirt, W]} {...PAINT} />
-      <B p={[x - 0.035, 2.25, 0]} s={[0.02, 0.6, 1.4]} color={C.glass} rough={0.08} metal={0.4} opacity={0.6} />
+      <B p={[x, (Y.skirt + Y.win0) / 2, 0]} s={[0.06, Y.win0 - Y.skirt, W]} {...paint(l.baja)} />
+      <B p={[x, (Y.win0 + Y.top) / 2, 0]} s={[0.06, Y.top - Y.win0, W]} {...paint(l.alta)} />
+      <B p={[x - 0.035, winY, 0]} s={[0.02, 0.6, 1.4]} color={l.vidrio} rough={0.08} metal={0.4} opacity={0.6} />
       {[-0.95, 0.95].map((z) => (
         <B key={z} p={[x - 0.035, 0.85, z]} s={[0.02, 0.36, 0.16]} color="#5a0d0d" emissive="#e02020" glow={0.7} />
       ))}
-      <B p={[x - 0.04, 0.42, 0]} s={[0.1, 0.2, W + 0.04]} {...PAINT_LOW} />
+      <B p={[x - 0.04, 0.42, 0]} s={[0.1, 0.2, W + 0.04]} {...paint(l.baja)} />
     </group>
   );
 }
 
 function Roof({ ac }: { ac: Estado | undefined }) {
+  const g = useGeo();
+  const l = useLibrea();
+  const top = g.Y.top;
   return (
     <group>
-      <RoundedBox args={[HALF_L * 2 + 0.02, 0.16, W + 0.02]} radius={0.07} smoothness={3} position={[0, Y.top + 0.06, 0]}>
-        <meshStandardMaterial color={C.body} roughness={0.35} metalness={0.25} />
+      <RoundedBox args={[g.halfL * 2 + 0.02, 0.16, W + 0.02]} radius={0.07} smoothness={3} position={[0, top + 0.06, 0]}>
+        <meshStandardMaterial color={l.alta} roughness={0.35} metalness={0.25} />
       </RoundedBox>
       {/* Equipo de A/C en techo, con franja de estado */}
-      <RoundedBox args={[2.8, 0.38, 1.7]} radius={0.1} smoothness={3} position={[0.6, Y.top + 0.33, 0]}>
-        <meshStandardMaterial color="#d3bd88" roughness={0.4} metalness={0.2} />
+      <RoundedBox args={[2.8, 0.38, 1.7]} radius={0.1} smoothness={3} position={[0.6, top + 0.33, 0]}>
+        <meshStandardMaterial color={l.aire} roughness={0.4} metalness={0.2} />
       </RoundedBox>
       {[-0.35, 0, 0.35].map((z) => (
-        <B key={z} p={[0.6, Y.top + 0.525, z]} s={[2.3, 0.01, 0.16]} color={C.trim} />
+        <B key={z} p={[0.6, top + 0.525, z]} s={[2.3, 0.01, 0.16]} color={l.trim} />
       ))}
-      <B p={[0.6, Y.top + 0.16, 0]} s={[2.86, 0.05, 1.76]} color={stateColor(ac)} emissive={stateColor(ac)} glow={0.5} />
+      <B p={[0.6, top + 0.16, 0]} s={[2.86, 0.05, 1.76]} color={stateColor(ac)} emissive={stateColor(ac)} glow={0.5} />
     </group>
   );
 }
 
-// ---------------------------------------------------------------- Logo (calcomanías)
-/**
- * Escudo de los Gatos Negros como calcomanía circular. circleGeometry mapea la imagen cuadrada a su
- * círculo inscrito, así que las esquinas blancas del JPG quedan fuera. Se carga desde el propio
- * dominio (CSP img-src 'self').
- */
-const LOGOS: { p: V3; r: number; ry: number }[] = [
-  { p: [-1.5, 0.66, HALF_W + 0.04], r: 0.3, ry: 0 }, // costado derecho, faldón
-  { p: [-1.5, 0.66, -HALF_W - 0.04], r: 0.3, ry: Math.PI }, // costado izquierdo, faldón
-  { p: [-HALF_L - 0.04, 1.35, 0], r: 0.42, ry: -Math.PI / 2 }, // trasera
-];
+function Wheels() {
+  const g = useGeo();
+  const l = useLibrea();
+  return (
+    <group>
+      {g.wheelsX.flatMap((x) =>
+        [-1, 1].map((side) => {
+          const z = side * (HALF_W - 0.14);
+          return (
+            <group key={`${x}${side}`} position={[x, 0.5, z]} rotation={[Math.PI / 2, 0, 0]}>
+              <mesh>
+                <cylinderGeometry args={[0.5, 0.5, 0.3, 32]} />
+                <meshStandardMaterial color={C.tire} roughness={0.9} />
+              </mesh>
+              <mesh>
+                <cylinderGeometry args={[0.28, 0.28, 0.32, 24]} />
+                <meshStandardMaterial color={l.rin} roughness={0.25} metalness={0.5} />
+              </mesh>
+            </group>
+          );
+        }),
+      )}
+    </group>
+  );
+}
 
-// ---------------------------------------------------------------- Marca VOLVO (texto)
+// ---------------------------------------------------------------- Escudo y rotulación
+/**
+ * Escudo de los Gatos Negros como calcomanía circular (solo libreas con `escudo`). circleGeometry mapea
+ * la imagen cuadrada a su círculo inscrito, así que las esquinas blancas del JPG quedan fuera.
+ */
+function Logos() {
+  const g = useGeo();
+  const map = useTexture(logoUrl);
+  map.colorSpace = SRGBColorSpace;
+  map.anisotropy = 4;
+  const x = -g.halfL * 0.25;
+  const logos: { p: V3; r: number; ry: number }[] = [
+    { p: [x, 0.66, HALF_W + 0.04], r: 0.3, ry: 0 },
+    { p: [x, 0.66, -HALF_W - 0.04], r: 0.3, ry: Math.PI },
+    { p: [-g.halfL - 0.04, 1.35, 0], r: 0.42, ry: -Math.PI / 2 },
+  ];
+  return (
+    <group>
+      {logos.map(({ p, r, ry }) => (
+        <mesh key={p.join()} position={p} rotation={[0, ry, 0]}>
+          <circleGeometry args={[r, 48]} />
+          <meshStandardMaterial map={map} roughness={0.5} polygonOffset polygonOffsetFactor={-1} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 /**
  * Rotulación "VOLVO" en letras espaciadas, dibujada en un canvas en tiempo de ejecución (sin archivos
  * externos ni el emblema oficial). Para usar el logotipo oficial, reemplazar esta textura por una imagen
  * en src/assets/ cargada con useTexture, como el escudo de los Gatos Negros.
  */
 const WORDMARK_ASPECT = 1024 / 160;
-const WORDMARKS: { p: V3; w: number; ry: number }[] = [
-  { p: [HALF_L + 0.045, 0.85, 0], w: 1.1, ry: Math.PI / 2 }, // frente, sobre la defensa
-  { p: [2.1, 0.66, HALF_W + 0.04], w: 1.3, ry: 0 }, // costado derecho, faldón delantero
-  { p: [2.1, 0.66, -HALF_W - 0.04], w: 1.3, ry: Math.PI }, // costado izquierdo
-  { p: [-HALF_L - 0.045, 1.86, 0], w: 0.9, ry: -Math.PI / 2 }, // trasera, sobre el escudo
-];
 
-function useWordmarkTexture(): CanvasTexture {
+function useWordmarkTexture(color: string): CanvasTexture {
   const texture = useMemo(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 1024;
     canvas.height = 160;
     const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#16181b";
+    ctx.fillStyle = color;
     ctx.font = "600 112px Georgia, 'Times New Roman', serif";
     ctx.textBaseline = "middle";
     const letras = [..."VOLVO"];
@@ -277,16 +464,25 @@ function useWordmarkTexture(): CanvasTexture {
     t.colorSpace = SRGBColorSpace;
     t.anisotropy = 4;
     return t;
-  }, []);
+  }, [color]);
   useEffect(() => () => texture.dispose(), [texture]);
   return texture;
 }
 
 function Wordmarks() {
-  const map = useWordmarkTexture();
+  const g = useGeo();
+  const l = useLibrea();
+  const map = useWordmarkTexture(l.rotulacion);
+  const xSide = g.halfL - 4.25; // entre la zona central y el eje delantero
+  const marks: { p: V3; w: number; ry: number }[] = [
+    { p: [g.halfL + 0.045, 0.85, 0], w: 1.1, ry: Math.PI / 2 }, // frente, sobre la defensa
+    { p: [xSide, 0.66, HALF_W + 0.04], w: 1.3, ry: 0 },
+    { p: [xSide, 0.66, -HALF_W - 0.04], w: 1.3, ry: Math.PI },
+    { p: [-g.halfL - 0.045, l.escudo ? 1.86 : 1.35, 0], w: 0.9, ry: -Math.PI / 2 }, // trasera
+  ];
   return (
     <group>
-      {WORDMARKS.map(({ p, w, ry }) => (
+      {marks.map(({ p, w, ry }) => (
         <mesh key={p.join()} position={p} rotation={[0, ry, 0]}>
           <planeGeometry args={[w, w / WORDMARK_ASPECT]} />
           <meshStandardMaterial map={map} transparent alphaTest={0.3} roughness={0.4} metalness={0.3} polygonOffset polygonOffsetFactor={-1} />
@@ -296,90 +492,32 @@ function Wordmarks() {
   );
 }
 
-function Logos() {
-  const map = useTexture(logoUrl);
-  map.colorSpace = SRGBColorSpace;
-  map.anisotropy = 4;
-  return (
-    <group>
-      {LOGOS.map(({ p, r, ry }) => (
-        <mesh key={p.join()} position={p} rotation={[0, ry, 0]}>
-          <circleGeometry args={[r, 48]} />
-          <meshStandardMaterial map={map} roughness={0.5} polygonOffset polygonOffsetFactor={-1} />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
-function Wheels() {
-  return (
-    <group>
-      {WHEELS_X.flatMap((x) =>
-        [-1, 1].map((side) => {
-          const z = side * (HALF_W - 0.14);
-          return (
-            <group key={`${x}${side}`} position={[x, 0.5, z]} rotation={[Math.PI / 2, 0, 0]}>
-              <mesh>
-                <cylinderGeometry args={[0.5, 0.5, 0.3, 32]} />
-                <meshStandardMaterial color={C.tire} roughness={0.9} />
-              </mesh>
-              <mesh>
-                <cylinderGeometry args={[0.28, 0.28, 0.32, 24]} />
-                <meshStandardMaterial color={C.rim} roughness={0.25} metalness={0.5} />
-              </mesh>
-            </group>
-          );
-        }),
-      )}
-    </group>
-  );
-}
-
 // ---------------------------------------------------------------- Interior
-function Seat({ x, z, driver = false }: { x: number; z: number; driver?: boolean }) {
+function Seat({ x, z, y, driver = false }: { x: number; z: number; y: number; driver?: boolean }) {
+  const l = useLibrea();
   const w = driver ? 0.5 : 0.42;
-  const color = driver ? C.trim : C.seat;
+  const color = driver ? l.trim : C.seat;
   return (
-    <group position={[x, Y.floor, z]}>
-      <B p={[0, 0.2, 0]} s={[0.08, 0.4, 0.08]} color={C.trim} />
+    <group position={[x, y, z]}>
+      <B p={[0, 0.2, 0]} s={[0.08, 0.4, 0.08]} color={l.trim} />
       <B p={[0, 0.45, 0]} s={[0.44, 0.1, w]} color={color} rough={0.85} />
-      <B p={[-0.2, 0.78, 0]} s={[0.08, 0.6, w]} color={color} rough={0.85} />
+      <B p={[-0.2, 0.8, 0]} s={[0.08, 0.65, w]} color={color} rough={0.85} />
     </group>
   );
 }
 
-const ROWS = [-3.9, -3.05, -2.2, -1.35, -0.5, 0.35, 1.2, 2.05, 2.9, 3.75];
-const freeRight = (x: number) => !DOORS.some(([a, b]) => x > a - 0.45 && x < b + 0.45);
-const POLES: [number, number][] = [
-  [4.25, 0.45],
-  [5.45, 0.45],
-  [-0.35, 0.45],
-  [0.95, 0.45],
-  [2.5, 0.3],
-  [-2.6, 0.3],
-];
-
-function Pole({ x, z }: { x: number; z: number }) {
-  const h = 2.95 - Y.floor;
-  return (
-    <mesh position={[x, Y.floor + h / 2, z]}>
-      <cylinderGeometry args={[0.025, 0.025, h, 12]} />
-      <meshStandardMaterial color={C.pole} roughness={0.35} metalness={0.5} />
-    </mesh>
-  );
-}
+const freeOf = (ranges: Range[], x: number, m = 0.45) => !ranges.some(([a, b]) => x > a - m && x < b + m);
 
 function Cabin({ sensores, wc }: { sensores?: Sensores; wc: Estado | undefined }) {
+  const g = useGeo();
+  const { Y } = g;
+  const { x0, x1, hinge } = g.cabin;
   const abierta = sensores?.wc_puerta_abierta ?? false;
   const pct = sensores?.wc_nivel_pct;
   const conTanque = pct != null; // el tubo de nivel solo existe si el sensor está instalado
   const nivel = pct == null ? 0 : Math.min(100, Math.max(0, pct)) / 100;
   const nivelBajo = pct != null && pct < THRESHOLDS.wc_nivel_min_pct;
-  const h = 2.55 - Y.floor;
-  const x0 = -HALF_L + 0.08;
-  const x1 = -4.5;
-  const hinge = -5.2;
+  const h = Math.min(1.8, (g.dd ? Y.deck - 0.1 : 2.55) - Y.floor);
   const zAisle = -0.15;
   const tubeH = 0.9;
   return (
@@ -392,28 +530,28 @@ function Cabin({ sensores, wc }: { sensores?: Sensores; wc: Estado | undefined }
       {/* Puerta con bisagra en el lado frontal: gira hacia el pasillo cuando está abierta */}
       <group position={[x1, Y.floor, zAisle]} rotation={[0, abierta ? 1.2 : 0, 0]}>
         <B p={[-0.35, h / 2, 0]} s={[0.68, h - 0.04, 0.04]} color="#dde3e8" />
-        <B p={[-0.6, h / 2, 0.04]} s={[0.04, 0.16, 0.03]} color={C.trim} />
+        <B p={[-0.6, h / 2, 0.04]} s={[0.04, 0.16, 0.03]} color="#16181b" />
       </group>
       {/* Inodoro */}
-      <B p={[-5.5, Y.floor + 0.22, -0.8]} s={[0.5, 0.44, 0.38]} color="#ffffff" rough={0.3} />
+      <B p={[x0 + 0.5, Y.floor + 0.22, -0.8]} s={[0.5, 0.44, 0.38]} color="#ffffff" rough={0.3} />
       {/* Indicador del nivel del tanque (tubo translúcido con llenado) */}
       {conTanque && (
-      <group position={[-5.6, Y.floor + 0.6, zAisle + 0.06]}>
-        <mesh position={[0, tubeH / 2, 0]}>
-          <cylinderGeometry args={[0.075, 0.075, tubeH, 20]} />
-          <meshStandardMaterial color="#ffffff" transparent opacity={0.35} depthWrite={false} />
-        </mesh>
-        {nivel > 0 && (
-          <mesh position={[0, (tubeH * nivel) / 2, 0]}>
-            <cylinderGeometry args={[0.065, 0.065, tubeH * nivel, 20]} />
-            <meshStandardMaterial
-              color={nivelBajo ? C.warn : C.level}
-              emissive={nivelBajo ? C.warn : C.level}
-              emissiveIntensity={0.25}
-            />
+        <group position={[x0 + 0.4, Y.floor + 0.6, zAisle + 0.06]}>
+          <mesh position={[0, tubeH / 2, 0]}>
+            <cylinderGeometry args={[0.075, 0.075, tubeH, 20]} />
+            <meshStandardMaterial color="#ffffff" transparent opacity={0.35} depthWrite={false} />
           </mesh>
-        )}
-      </group>
+          {nivel > 0 && (
+            <mesh position={[0, (tubeH * nivel) / 2, 0]}>
+              <cylinderGeometry args={[0.065, 0.065, tubeH * nivel, 20]} />
+              <meshStandardMaterial
+                color={nivelBajo ? C.warn : C.level}
+                emissive={nivelBajo ? C.warn : C.level}
+                emissiveIntensity={0.25}
+              />
+            </mesh>
+          )}
+        </group>
       )}
     </group>
   );
@@ -428,47 +566,68 @@ function Interior({
   estados: { ac?: Estado; wc?: Estado; luz?: Estado };
   view: TwinView;
 }) {
+  const g = useGeo();
+  const l = useLibrea();
+  const { Y, halfL } = g;
+  const L = halfL * 2;
   // Intensidad de las luminarias proporcional a la lectura de luz (0–400 lx → tenue–plena).
   const lux = sensores?.luz_interior_lux;
   const light = lux == null ? 0.15 : Math.min(1.6, Math.max(0.05, lux / 250));
-  // Unidad sin sensores del sanitario (p. ej. urbano sin WC): no se dibuja la cabina y hay más asientos.
+  // Unidad sin sensores del sanitario: no se dibuja la cabina y hay más asientos.
   const conSanitario =
     tieneSensor(sensores, "wc_nivel_pct") || tieneSensor(sensores, "wc_puerta_abierta") || tieneSensor(sensores, "wc_agua_pct");
   const conExtintor = tieneSensor(sensores, "extintor_presion_ok");
+  const ceil = g.ceiling;
+  const lightXs = [-L / 4, 0, L / 4];
   return (
     <group>
       {/* Chasis bajo el piso y piso */}
-      <B p={[0, (Y.skirt + Y.floor - 0.1) / 2, 0]} s={[HALF_L * 2 - 0.12, Y.floor - 0.1 - Y.skirt, W - 0.12]} color={C.chassis} />
-      <B p={[0, Y.floor - 0.05, 0]} s={[HALF_L * 2 - 0.1, 0.1, W - 0.1]} color={C.floor} rough={0.9} />
-      <B p={[0.5, Y.floor + 0.002, 0.05]} s={[9.5, 0.005, 0.5]} color="#5b626b" rough={0.9} />
+      <B p={[0, (Y.skirt + Y.floor - 0.1) / 2, 0]} s={[L - 0.12, Y.floor - 0.1 - Y.skirt, W - 0.12]} color={C.chassis} />
+      <B p={[0, Y.floor - 0.05, 0]} s={[L - 0.1, 0.1, W - 0.1]} color={C.floor} rough={0.9} />
+      <B p={[0, Y.floor + 0.002, 0.05]} s={[L - 2.5, 0.005, 0.5]} color="#5b626b" rough={0.9} />
 
-      {/* Asientos */}
-      {ROWS.map((x) => [-0.97, -0.52].map((z) => <Seat key={`l${x}${z}`} x={x} z={z} />))}
-      {ROWS.filter(freeRight).map((x) => [0.52, 0.97].map((z) => <Seat key={`r${x}${z}`} x={x} z={z} />))}
+      {/* Asientos del piso inferior (en el costado derecho se dejan libres puertas y escalera) */}
+      {g.rows.map((x) => [-0.97, -0.52].map((z) => <Seat key={`l${x}${z}`} x={x} z={z} y={Y.floor} />))}
+      {g.rows
+        .filter((x) => freeOf(g.doors, x) && (!g.stairs || freeOf([g.stairs], x, 0.3)))
+        .map((x) => [0.52, 0.97].map((z) => <Seat key={`r${x}${z}`} x={x} z={z} y={Y.floor} />))}
+
+      {/* Piso superior (DD): losa, escalera y asientos */}
+      {g.dd && (
+        <>
+          <B p={[0, Y.deck - 0.05, 0]} s={[L - 0.3, 0.1, W - 0.1]} color={C.floor} rough={0.9} />
+          {g.stairs &&
+            [0, 1, 2, 3, 4, 5].map((i) => (
+              <B
+                key={i}
+                p={[g.stairs![0] + 0.2 + i * 0.22, Y.floor + 0.12 + i * ((Y.deck - Y.floor) / 6), 0.75]}
+                s={[0.24, 0.08, 0.7]}
+                color="#6b7280"
+              />
+            ))}
+          {g.rows2.map((x) => [-0.97, -0.52].map((z) => <Seat key={`u${x}${z}`} x={x} z={z} y={Y.deck} />))}
+          {g.rows2
+            .filter((x) => !g.stairs || freeOf([g.stairs], x, 0.3))
+            .map((x) => [0.52, 0.97].map((z) => <Seat key={`v${x}${z}`} x={x} z={z} y={Y.deck} />))}
+          {/* Luminarias del piso inferior */}
+          {[-0.45, 0.45].map((z) => (
+            <B key={`li${z}`} p={[0, Y.deck - 0.13, z]} s={[L - 2.6, 0.03, 0.08]} color="#fff6df" emissive="#ffe9b0" glow={light} />
+          ))}
+        </>
+      )}
 
       {/* Puesto de conducción */}
-      <Seat x={5.0} z={-0.62} driver />
-      <B p={[5.62, Y.floor + 0.5, -0.55]} s={[0.45, 0.5, 1.1]} color={C.trim} />
-      <mesh position={[5.33, Y.floor + 0.88, -0.62]} rotation={[0, Math.PI / 2, 0.45]}>
+      <Seat x={g.driverX} z={-0.62} y={Y.floor} driver />
+      <B p={[halfL - 0.38, Y.floor + 0.5, -0.55]} s={[0.45, 0.5, 1.1]} color={l.trim} />
+      <mesh position={[halfL - 0.67, Y.floor + 0.88, -0.62]} rotation={[0, Math.PI / 2, 0.45]}>
         <torusGeometry args={[0.2, 0.025, 10, 28]} />
         <meshStandardMaterial color="#111418" />
       </mesh>
-      <B p={[4.55, Y.floor + 0.65, -0.7]} s={[0.03, 1.3, 1.0]} color={C.glass} opacity={0.3} rough={0.1} />
-
-      {/* Tubos y pasamanos */}
-      {POLES.map(([x, z]) => (
-        <Pole key={`${x}${z}`} x={x} z={z} />
-      ))}
-      {[-0.32, 0.32].map((z) => (
-        <mesh key={z} position={[0, 2.65, z]} rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[0.02, 0.02, 8.6, 10]} />
-          <meshStandardMaterial color={C.pole} roughness={0.35} metalness={0.5} />
-        </mesh>
-      ))}
+      <B p={[halfL - 1.45, Y.floor + 0.65, -0.7]} s={[0.03, 1.3, 1.0]} color={l.vidrio} opacity={0.3} rough={0.1} />
 
       {/* Extintor junto al puesto de conducción (solo si su sensor está instalado) */}
       {conExtintor && sensores && (
-        <group position={[4.75, Y.floor, -1.02]}>
+        <group position={[g.driverX - 0.25, Y.floor, -1.02]}>
           <mesh position={[0, 0.3, 0]}>
             <cylinderGeometry args={[0.09, 0.09, 0.6, 20]} />
             <meshStandardMaterial
@@ -478,23 +637,25 @@ function Interior({
               emissiveIntensity={0.15}
             />
           </mesh>
-          <B p={[0, 0.66, 0]} s={[0.06, 0.12, 0.06]} color={C.trim} />
+          <B p={[0, 0.66, 0]} s={[0.06, 0.12, 0.06]} color={l.trim} />
         </group>
       )}
 
       {conSanitario ? (
         <Cabin sensores={sensores} wc={estados.wc} />
       ) : (
-        [-4.75, -5.55].map((x) => [-0.97, -0.52].map((z) => <Seat key={`t${x}${z}`} x={x} z={z} />))
+        [g.cabin.x1 - 0.25, g.cabin.x0 + 0.55].map((x) =>
+          [-0.97, -0.52].map((z) => <Seat key={`t${x}${z}`} x={x} z={z} y={Y.floor} />),
+        )
       )}
 
-      {/* Ductos de A/C con difusores coloreados por estado */}
+      {/* Ductos/portaequipaje de A/C con difusores coloreados por estado */}
       {[-0.98, 0.98].map((z) => (
         <group key={z}>
-          <B p={[0, 2.86, z]} s={[9.4, 0.14, 0.3]} color="#dfe3e7" />
+          <B p={[0, ceil - 0.14, z]} s={[L - 2.6, 0.14, 0.3]} color="#dfe3e7" />
           <B
-            p={[0, 2.785, z - Math.sign(z) * 0.12]}
-            s={[9.2, 0.015, 0.05]}
+            p={[0, ceil - 0.215, z - Math.sign(z) * 0.12]}
+            s={[L - 2.8, 0.015, 0.05]}
             color={stateColor(estados.ac)}
             emissive={stateColor(estados.ac)}
             glow={0.6}
@@ -504,19 +665,20 @@ function Interior({
 
       {/* Luminarias de techo */}
       {[-0.45, 0.45].map((z) => (
-        <B key={z} p={[0, 2.95, z]} s={[9.6, 0.04, 0.1]} color="#fff6df" emissive="#ffe9b0" glow={light} />
+        <B key={z} p={[0, ceil - 0.05, z]} s={[L - 2.4, 0.04, 0.1]} color="#fff6df" emissive="#ffe9b0" glow={light} />
       ))}
       {view === "interior" &&
-        [-3, 0, 3].map((x) => <pointLight key={x} position={[x, 2.5, 0]} intensity={light * 2} distance={5} color="#ffe9b0" />)}
+        lightXs.map((x) => <pointLight key={x} position={[x, ceil - 0.5, 0]} intensity={light * 2} distance={5} color="#ffe9b0" />)}
     </group>
   );
 }
 
 /** Escotilla de emergencia en el techo; se levanta cuando el sensor indica "abierta". */
 function EmergencyHatch({ abierta }: { abierta: boolean }) {
+  const g = useGeo();
   const estado: Estado = abierta ? "atencion" : "normal";
   return (
-    <group position={[-2.3, Y.top + 0.15, 0.45]} rotation={[0, 0, abierta ? 0.6 : 0]}>
+    <group position={[-2.3, g.Y.top + 0.15, 0.45]} rotation={[0, 0, abierta ? 0.6 : 0]}>
       <B p={[-0.45, 0.03, 0]} s={[0.9, 0.06, 0.8]} color="#d8dde2" />
       <B p={[-0.45, 0.065, 0]} s={[0.92, 0.012, 0.82]} color={stateColor(estado)} emissive={stateColor(estado)} glow={0.4} />
     </group>
@@ -546,12 +708,15 @@ function CameraRig({
   reducedMotion: boolean;
   apiRef?: MutableRefObject<TwinApi | null>;
 }) {
+  const g = useGeo();
+  const presets = useMemo(() => camaras(g), [g]);
   const camera = useThree((s) => s.camera);
   const controls = useThree((s) => s.controls) as unknown as { target: Vector3; update: () => void } | null;
-  const goal = useRef<(typeof CAMERA)[TwinView] | null>(null);
+  const goal = useRef<{ pos: Vector3; look: Vector3 } | null>(null);
 
+  // Al cambiar de vista o de autobús (otro largo/altura), reencuadrar.
   useEffect(() => {
-    const preset = CAMERA[view];
+    const preset = presets[view];
     if (reducedMotion && controls) {
       camera.position.copy(preset.pos);
       controls.target.copy(preset.look);
@@ -560,7 +725,7 @@ function CameraRig({
     } else {
       goal.current = preset;
     }
-  }, [view, reducedMotion, camera, controls]);
+  }, [view, reducedMotion, camera, controls, presets]);
 
   useEffect(() => {
     if (!apiRef) return;
@@ -574,7 +739,7 @@ function CameraRig({
         controls.update();
       },
       reset: () => {
-        const preset = CAMERA[view];
+        const preset = presets[view];
         if (reducedMotion && controls) {
           camera.position.copy(preset.pos);
           controls.target.copy(preset.look);
@@ -587,18 +752,105 @@ function CameraRig({
     return () => {
       apiRef.current = null;
     };
-  }, [apiRef, view, reducedMotion, camera, controls]);
+  }, [apiRef, view, reducedMotion, camera, controls, presets]);
 
   useFrame((_, dt) => {
-    const g = goal.current;
-    if (!g || !controls) return;
+    const goalNow = goal.current;
+    if (!goalNow || !controls) return;
     const k = 1 - Math.exp(-dt * 4);
-    camera.position.lerp(g.pos, k);
-    controls.target.lerp(g.look, k);
+    camera.position.lerp(goalNow.pos, k);
+    controls.target.lerp(goalNow.look, k);
     controls.update();
-    if (camera.position.distanceTo(g.pos) < 0.02) goal.current = null;
+    if (camera.position.distanceTo(goalNow.pos) < 0.02) goal.current = null;
   });
   return null;
+}
+
+/** Contenido de la escena (dentro de los contextos de modelo y librea). */
+function Escena({
+  sensores,
+  estados,
+  view,
+}: {
+  sensores?: Sensores;
+  estados: { ac?: Estado; wc?: Estado; luz?: Estado };
+  view: TwinView;
+}) {
+  const g = useGeo();
+  const l = useLibrea();
+  const interior = view === "interior";
+  const abierta = sensores?.wc_puerta_abierta ?? false;
+  const { top } = g.Y;
+  const wcX = (g.cabin.x0 + g.cabin.x1) / 2;
+  const cabinaY = g.dd ? g.Y.deck + 1.6 : 2.3;
+  return (
+    <>
+      <Side z={-HALF_W} doors={[]} cut={false} />
+      <Side z={HALF_W} doors={g.doors} cut={interior} />
+      <Front />
+      <Rear />
+      {!interior && <Roof ac={estados.ac} />}
+      {!interior && sensores?.salida_emergencia_abierta != null && <EmergencyHatch abierta={sensores.salida_emergencia_abierta} />}
+      <Wheels />
+      {l.escudo === "gatos-negros" && (
+        <Suspense fallback={null}>
+          <Logos />
+        </Suspense>
+      )}
+      <Wordmarks />
+      <Interior sensores={sensores} estados={estados} view={view} />
+
+      {/* Una etiqueta por zona, solo si la unidad tiene ese sensor instalado */}
+      {sensores?.ac_temp_c != null && (
+        <Tag position={interior ? [0, top + 0.4, -0.98] : [0.6, top + 1.0, 0]} estado={estados.ac}>
+          A/C {sensores.ac_temp_c.toFixed(1)} °C
+        </Tag>
+      )}
+      {sensores && (sensores.wc_nivel_pct != null || sensores.wc_puerta_abierta != null || sensores.wc_agua_pct != null) && (
+        <Tag position={interior ? [wcX, g.Y.floor + 2.25, -0.6] : [wcX, top + 0.6, -0.6]} estado={estados.wc}>
+          Sanitario
+          {sensores.wc_nivel_pct != null && ` ${Math.round(sensores.wc_nivel_pct)} %`}
+          {sensores.wc_puerta_abierta != null && ` · ${abierta ? "abierta" : "cerrada"}`}
+          {sensores.wc_agua_pct != null && ` · agua ${Math.round(sensores.wc_agua_pct)} %`}
+        </Tag>
+      )}
+      {sensores && (sensores.cabina_temp_c != null || sensores.cabina_humedad_pct != null || sensores.cabina_co2_ppm != null) && (
+        <Tag
+          position={interior ? [-1.5, cabinaY, 0.2] : [-1.5, top + 0.6, 0]}
+          estado={estadoZona([
+            estadoSensor("cabina_temp_c", sensores),
+            estadoSensor("cabina_humedad_pct", sensores),
+            estadoSensor("cabina_co2_ppm", sensores),
+          ])}
+        >
+          Cabina
+          {sensores.cabina_temp_c != null && ` ${formatValor("cabina_temp_c", sensores)} °C`}
+          {sensores.cabina_humedad_pct != null && ` · ${formatValor("cabina_humedad_pct", sensores)} %`}
+          {sensores.cabina_co2_ppm != null && ` · ${formatValor("cabina_co2_ppm", sensores)} ppm`}
+        </Tag>
+      )}
+      {sensores?.extintor_presion_ok != null && (
+        <Tag
+          position={interior ? [g.driverX - 0.25, 1.9, -1.0] : [g.driverX, 2.4, -1.7]}
+          estado={estadoSensor("extintor_presion_ok", sensores)}
+        >
+          Extintor · {formatValor("extintor_presion_ok", sensores).toLowerCase()}
+        </Tag>
+      )}
+      {sensores?.salida_emergencia_abierta != null && (
+        <Tag position={[-2.75, interior ? top + 0.3 : top + 0.95, 0.45]} estado={estadoSensor("salida_emergencia_abierta", sensores)}>
+          Salida emergencia · {formatValor("salida_emergencia_abierta", sensores).toLowerCase()}
+        </Tag>
+      )}
+      {sensores?.luz_interior_lux != null && (
+        <Tag position={interior ? [2.8, top + 0.4, 0.45] : [g.halfL - 2.4, top + 0.6, 0]} estado={estados.luz}>
+          Luz {Math.round(sensores.luz_interior_lux)} lx
+        </Tag>
+      )}
+
+      <ContactShadows position={[0, 0, 0]} scale={g.halfL * 2 + 10} blur={2.4} opacity={0.35} far={g.Y.top + 0.5} resolution={512} />
+    </>
+  );
 }
 
 // ---------------------------------------------------------------- Componente
@@ -608,6 +860,8 @@ export function BusTwin3D({
   view,
   rotate,
   reducedMotion,
+  modelo = MODELOS["9800-4x2"],
+  librea = LIBREAS.generica,
   wheelZoom = false,
   apiRef,
   className = "h-80 w-full",
@@ -617,16 +871,20 @@ export function BusTwin3D({
   view: TwinView;
   rotate: boolean;
   reducedMotion: boolean;
+  modelo?: Modelo;
+  librea?: Librea;
   /** Zoom con rueda/pellizco. Solo en pantalla completa, para no atrapar el scroll de la página. */
   wheelZoom?: boolean;
   apiRef?: MutableRefObject<TwinApi | null>;
   className?: string;
 }) {
+  const geo = useMemo(() => makeGeo(modelo), [modelo]);
   const interior = view === "interior";
   const abierta = sensores?.wc_puerta_abierta ?? false;
   // WebGL no es legible por lectores de pantalla: el contenedor describe el mismo estado en texto.
   const descripcion =
-    `Modelo 3D del autobús, vista ${view}. Aire acondicionado: ${stateText(estados.ac)}. ` +
+    `Modelo 3D del autobús ${modelo.nombre} ${modelo.traccion} de ${modelo.pisos === 2 ? "dos pisos" : "un piso"}, ` +
+    `vista ${view}. Aire acondicionado: ${stateText(estados.ac)}. ` +
     (tieneSensor(sensores, "wc_puerta_abierta") || tieneSensor(sensores, "wc_nivel_pct")
       ? `Sanitario: ${stateText(estados.wc)}, puerta ${abierta ? "abierta" : "cerrada"}. `
       : "") +
@@ -634,72 +892,18 @@ export function BusTwin3D({
 
   return (
     <div className={className} role="img" aria-label={descripcion}>
-      <Canvas camera={{ position: CAMERA.exterior.pos.toArray(), fov: 35 }} dpr={[1, 2]}>
+      <Canvas camera={{ position: camaras(geo).exterior.pos.toArray(), fov: 35 }} dpr={[1, 2]}>
         <hemisphereLight args={["#ffffff", "#b9c0c8", 1.1]} />
         <directionalLight position={[8, 12, 6]} intensity={1.4} />
         <directionalLight position={[-6, 6, -8]} intensity={0.4} />
 
-        <Side z={-HALF_W} doors={[]} cut={false} />
-        <Side z={HALF_W} doors={DOORS} cut={interior} />
-        <Front />
-        <Rear />
-        {!interior && <Roof ac={estados.ac} />}
-        {!interior && sensores?.salida_emergencia_abierta != null && (
-          <EmergencyHatch abierta={sensores.salida_emergencia_abierta} />
-        )}
-        <Wheels />
-        <Suspense fallback={null}>
-          <Logos />
-        </Suspense>
-        <Wordmarks />
-        <Interior sensores={sensores} estados={estados} view={view} />
+        <GeoCtx.Provider value={geo}>
+          <LibreaCtx.Provider value={librea}>
+            <Escena sensores={sensores} estados={estados} view={view} />
+            <CameraRig view={view} reducedMotion={reducedMotion} apiRef={apiRef} />
+          </LibreaCtx.Provider>
+        </GeoCtx.Provider>
 
-        {/* Una etiqueta por zona, solo si la unidad tiene ese sensor instalado */}
-        {sensores?.ac_temp_c != null && (
-          <Tag position={interior ? [0, 3.4, -0.98] : [0.6, 4.0, 0]} estado={estados.ac}>
-            A/C {sensores.ac_temp_c.toFixed(1)} °C
-          </Tag>
-        )}
-        {sensores && (sensores.wc_nivel_pct != null || sensores.wc_puerta_abierta != null || sensores.wc_agua_pct != null) && (
-          <Tag position={interior ? [-5.2, 3.0, -0.6] : [-5.0, 3.6, -0.6]} estado={estados.wc}>
-            Sanitario
-            {sensores.wc_nivel_pct != null && ` ${Math.round(sensores.wc_nivel_pct)} %`}
-            {sensores.wc_puerta_abierta != null && ` · ${abierta ? "abierta" : "cerrada"}`}
-            {sensores.wc_agua_pct != null && ` · agua ${Math.round(sensores.wc_agua_pct)} %`}
-          </Tag>
-        )}
-        {sensores && (sensores.cabina_temp_c != null || sensores.cabina_humedad_pct != null || sensores.cabina_co2_ppm != null) && (
-          <Tag
-            position={interior ? [-1.5, 2.3, 0.2] : [-1.5, 3.6, 0]}
-            estado={estadoZona([
-              estadoSensor("cabina_temp_c", sensores),
-              estadoSensor("cabina_humedad_pct", sensores),
-              estadoSensor("cabina_co2_ppm", sensores),
-            ])}
-          >
-            Cabina
-            {sensores.cabina_temp_c != null && ` ${formatValor("cabina_temp_c", sensores)} °C`}
-            {sensores.cabina_humedad_pct != null && ` · ${formatValor("cabina_humedad_pct", sensores)} %`}
-            {sensores.cabina_co2_ppm != null && ` · ${formatValor("cabina_co2_ppm", sensores)} ppm`}
-          </Tag>
-        )}
-        {sensores?.extintor_presion_ok != null && (
-          <Tag position={interior ? [4.75, 1.9, -1.0] : [5.0, 2.4, -1.7]} estado={estadoSensor("extintor_presion_ok", sensores)}>
-            Extintor · {formatValor("extintor_presion_ok", sensores).toLowerCase()}
-          </Tag>
-        )}
-        {sensores?.salida_emergencia_abierta != null && (
-          <Tag position={[-2.75, interior ? 3.3 : 3.95, 0.45]} estado={estadoSensor("salida_emergencia_abierta", sensores)}>
-            Salida emergencia · {formatValor("salida_emergencia_abierta", sensores).toLowerCase()}
-          </Tag>
-        )}
-        {sensores?.luz_interior_lux != null && (
-          <Tag position={interior ? [2.8, 3.4, 0.45] : [3.6, 3.6, 0]} estado={estados.luz}>
-            Luz {Math.round(sensores.luz_interior_lux)} lx
-          </Tag>
-        )}
-
-        <ContactShadows position={[0, 0, 0]} scale={22} blur={2.4} opacity={0.35} far={3.5} resolution={512} />
         <OrbitControls
           makeDefault
           enablePan={false}
@@ -710,7 +914,6 @@ export function BusTwin3D({
           autoRotate={rotate && !reducedMotion && !interior}
           autoRotateSpeed={0.5}
         />
-        <CameraRig view={view} reducedMotion={reducedMotion} apiRef={apiRef} />
       </Canvas>
     </div>
   );

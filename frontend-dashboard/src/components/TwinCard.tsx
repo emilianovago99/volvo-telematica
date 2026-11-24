@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useReducedMotion } from "../hooks/useReducedMotion";
+import { describirModelo, type Librea, type Modelo } from "../lib/flota";
 import type { Estado } from "../lib/sensors";
 import type { Sensores } from "../types/telemetry";
 import { BusTwin3D, type TwinApi, type TwinView } from "./BusTwin3D";
@@ -18,10 +19,14 @@ export function TwinCard({
   busId,
   sensores,
   estados,
+  modelo,
+  librea,
 }: {
   busId?: string;
   sensores?: Sensores;
   estados: { ac?: Estado; wc?: Estado; luz?: Estado };
+  modelo: Modelo;
+  librea: Librea;
 }) {
   const [view, setView] = useState<TwinView>("exterior");
   const [rotate, setRotate] = useState(true);
@@ -79,9 +84,12 @@ export function TwinCard({
           <h2 className="text-[15px] font-semibold text-ink">
             Gemelo digital{expanded && busId ? ` · ${busId}` : ""}
           </h2>
+          <p className="text-xs font-medium text-ink/80">{describirModelo(modelo)}</p>
           <p className="text-xs text-muted">
             {view === "interior"
-              ? "Techo y costado retirados para ver el interior"
+              ? modelo.pisos === 2
+                ? "Techo y costado retirados: se ve el piso superior y, por el costado, el inferior"
+                : "Techo y costado retirados para ver el interior"
               : expanded
                 ? "Arrastra para girar · rueda o pellizco para acercar"
                 : "Arrastra para girar el modelo"}
@@ -123,6 +131,8 @@ export function TwinCard({
         view={view}
         rotate={rotate}
         reducedMotion={reducedMotion}
+        modelo={modelo}
+        librea={librea}
         wheelZoom={expanded}
         apiRef={api}
         className={expanded ? "h-full w-full" : "h-[380px] w-full sm:h-[460px]"}

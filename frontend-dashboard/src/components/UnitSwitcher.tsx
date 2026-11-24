@@ -9,6 +9,7 @@ export interface UnitItem {
   ultima?: string; // ISO de la última lectura
   alertas: number;
   sensores: number; // sensores que reporta la unidad
+  modelo: string; // p. ej. "9800 DD · 2 pisos"
 }
 
 type Filtro = "todas" | "atencion" | "sin_conexion";
@@ -86,6 +87,7 @@ export function UnitSwitcher({
                   <span className="tabular truncate text-sm font-semibold text-ink">{u.id}</span>
                   <StatusChip status={u.status} />
                 </span>
+                <span className="mt-1 block text-xs text-subtle">{u.modelo}</span>
                 <span className="mt-2 block text-xs text-muted">
                   {u.ultima ? (
                     u.stale ? (

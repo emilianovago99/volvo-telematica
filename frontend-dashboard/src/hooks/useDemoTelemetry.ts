@@ -21,9 +21,9 @@ const URBANO: SensorKey[] = ["ac_temp_c", "luz_interior_lux", "cabina_temp_c", "
 const CONFIG: Record<string, Omit<DemoBus, "id">> = {
   "VOLVO-9800-01": { sensores: PROTOTIPO, acBase: 22 }, // el prototipo real: 3 sensores
   "VOLVO-9800-02": { sensores: CATALOGO, acBase: 23 }, // catálogo completo (10)
-  "VOLVO-9800-03": { sensores: URBANO, acBase: 21 }, // urbano: sin sanitario
-  "VOLVO-9700-04": { sensores: PROTOTIPO, acBase: 29.5 }, // prototipo con A/C fallando
-  "VOLVO-7900-05": { sensores: ["luz_interior_lux"], acBase: 22, silencioTras: 12 }, // solo luz; se desconecta
+  "VOLVO-9800-03": { sensores: URBANO, acBase: 21 }, // sin sanitario, con sensores de cabina
+  "VOLVO-9800-04": { sensores: PROTOTIPO, acBase: 29.5 }, // prototipo con A/C fallando
+  "VOLVO-9800-05": { sensores: ["luz_interior_lux"], acBase: 22, silencioTras: 12 }, // solo luz; se desconecta
   // VOLVO-9800-06 no tiene configuración: asignada pero nunca envía datos (instalación pendiente).
 };
 

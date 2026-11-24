@@ -83,12 +83,12 @@ export function useSession() {
 // ---------------------------------------------------------------- Modo demo
 /**
  * Mismas empresas y unidades que backend-api/config/assignments.json, más unidades SOLO de demo
- * (VOLVO-9700-04, VOLVO-7900-05, VOLVO-9800-06) para ver la flota con situaciones distintas;
+ * (VOLVO-9800-04, VOLVO-9800-05, VOLVO-9800-06) para ver la flota con situaciones distintas;
  * su configuración de sensores está en useDemoTelemetry.ts (DEMO_FLEET).
  */
 export const DEMO_EMPRESAS: Empresa[] = [
-  { id: "omnibus", nombre: "Omnibus", buses: ["VOLVO-9800-01", "VOLVO-9800-02", "VOLVO-9700-04"] },
-  { id: "transportes-norte", nombre: "Transportes del Norte", buses: ["VOLVO-9800-03", "VOLVO-7900-05", "VOLVO-9800-06"] },
+  { id: "tec-laguna", nombre: "Tec Laguna", buses: ["VOLVO-9800-01", "VOLVO-9800-02", "VOLVO-9800-04"] },
+  { id: "omnibus", nombre: "Omnibus", buses: ["VOLVO-9800-03", "VOLVO-9800-05", "VOLVO-9800-06"] },
 ];
 
 const demoUser = (username: string, role: Role, empresas: Empresa[]): User => ({

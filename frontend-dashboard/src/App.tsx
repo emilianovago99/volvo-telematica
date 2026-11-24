@@ -14,6 +14,7 @@ import { useDemoTelemetry } from "./hooks/useDemoTelemetry";
 import { useLiveTelemetry } from "./hooks/useLiveTelemetry";
 import { useNow } from "./hooks/useNow";
 import { useDemoSession, useSession, type Empresa, type SessionStatus, type User } from "./hooks/useSession";
+import { libreaDe, modeloDe } from "./lib/flota";
 import { formatHora, formatRelativo } from "./lib/format";
 import { SENSORS, estadoSensor, estadoZona, puertaAbiertaSegundos, sensoresPresentes } from "./lib/sensors";
 import type { TelemetryEvent } from "./types/telemetry";
@@ -92,6 +93,10 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
       stale: !!last && now - Date.parse(last.received_at) > STALE_MS,
       ultima: last?.timestamp,
       sensores: sensoresPresentes(last?.sensores).length,
+      modelo: (() => {
+        const m = modeloDe(id);
+        return `${m.nombre.replace("Volvo ", "")} ${m.traccion} · ${m.pisos === 1 ? "1 piso" : "2 pisos"}`;
+      })(),
       alertas: alerts.filter((a) => a.bus_id === id).length,
     };
   };
@@ -218,7 +223,13 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
           <div className="space-y-6">
             <div className="grid gap-6 lg:grid-cols-3">
               <div className="lg:col-span-2">
-                <TwinCard busId={busId} sensores={s} estados={estados} />
+                <TwinCard
+                  busId={busId}
+                  sensores={s}
+                  estados={estados}
+                  modelo={modeloDe(busId)}
+                  librea={libreaDe(empresaDe(busId)?.id)}
+                />
               </div>
 
               <div className="space-y-4">

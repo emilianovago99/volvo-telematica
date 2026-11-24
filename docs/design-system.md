@@ -69,21 +69,43 @@ supera 5:1.
 
 ## Gemelo digital 3D
 
-Modelo procedural (sin archivos externos; el CSP solo permite recursos propios) de un autobús urbano de 12 m:
+Modelo procedural (sin archivos externos; el CSP solo permite recursos propios). Su forma y colores salen de
+`frontend-dashboard/src/lib/flota.ts`:
 
-- **Exterior:** librea dorado champaña con franja negra y vidrios polarizados; ventanas y pilares, dos puertas de doble hoja, rines cromados, espejos, faros, calaveras,
-  letrero de ruta verde, equipo de A/C en el techo (franja de estado), rotulación **VOLVO** (frente, costados y trasera) y el **escudo de los Gatos Negros**
-  (`src/assets/gatos-negros.jpg`) como calcomanía en ambos costados y la trasera.
-- **Interior** (sin techo ni costado derecho): asientos, puesto de conducción, tubos y pasamanos, cabina del
-  sanitario con **puerta que se abre** según el sensor y **tubo de nivel** del tanque, ductos de A/C con
-  difusores por estado y **luminarias cuya intensidad sigue la lectura de lux**.
+**Modelo por unidad** (ficha Volvo "Autobuses integrales foráneos"):
+
+| Modelo | Tracción | Largo | Pisos | Ejes | Puertas |
+|---|---|---|---|---|---|
+| Volvo 9800 | 4x2 | 13.2 m | 1 | 2 | delantera |
+| Volvo 9800 | 6x2 | 14.0 m | 1 | 3 | delantera |
+| Volvo 9800 DD | 6x2 | 15.0 m | 2 | 3 | delantera y central (con escalera) |
+
+**Librea por empresa:**
+
+| Empresa | Librea |
+|---|---|
+| Tec Laguna | Dorado champaña, franja negra, vidrios polarizados y escudo de los Gatos Negros (costados y trasera) |
+| Omnibus | Plateado arriba, azul marino abajo, franjas diagonales azules y línea roja bajo las ventanas |
+| Otras | Genérica (blanca con faldón gris) |
+
+Todas llevan la rotulación **VOLVO** (texto, sin el emblema oficial) en frente, costados y trasera.
+
+- **Exterior:** ventanas y pilares, puertas de doble hoja, rines, espejos, faros, calaveras, letrero de ruta y
+  equipo de A/C en el techo (franja de estado). El eje delantero va detrás de la puerta, como en un foráneo.
+- **Interior** (sin techo ni costado derecho): asientos (en el DD, también el piso superior y la escalera),
+  puesto de conducción, cabina del sanitario con **puerta que se abre** según el sensor y **tubo de nivel**,
+  ductos de A/C con difusores por estado y **luminarias cuya intensidad sigue la lectura de lux**.
 - Etiquetas flotantes con el valor y el estado en texto, **solo para los sensores que tiene la unidad**; sin
   sensores del sanitario no se dibuja la cabina (ver `docs/sensores-configurables.md`).
-- La cámara transita entre vistas (salto directo con *reducir movimiento*).
+- La cámara se reencuadra al cambiar de vista o de unidad (salto directo con *reducir movimiento*).
 - **Zoom** con botones +/− y **restablecer vista** siempre disponibles. La rueda/pellizco solo hace zoom en
   **pantalla completa**, para no atrapar el scroll de la página.
 - **Pantalla completa** con la API Fullscreen (Esc para salir); si el navegador no la permite, el panel se
   expande sobre la página.
+
+**Añadir un modelo o una librea:** una entrada en `MODELOS` / `LIBREAS` y su asignación en `MODELO_POR_BUS` /
+`LIBREA_POR_EMPRESA`. El modelo de cada unidad debería venir del backend (`telematica.buses.modelo`); hoy
+vive en el frontend (TODO en `lib/flota.ts`).
 
 ## Reglas de interacción y accesibilidad
 

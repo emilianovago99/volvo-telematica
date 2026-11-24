@@ -87,8 +87,8 @@ Qué ve cada rol:
 
 | Usuario | Rol | Alcance |
 |---|---|---|
-| `tecnico` | Técnico (Volvo) | Todas las empresas (Omnibus, Transportes del Norte) y la bitácora general de todas las unidades |
-| `responsable` | Responsable (Omnibus) | Las unidades de su empresa: `VOLVO-9800-01` y `VOLVO-9800-02` |
+| `tecnico` | Técnico (Volvo) | Todas las empresas (Tec Laguna, Omnibus) y la bitácora general de todas las unidades |
+| `responsable` | Responsable (Tec Laguna) | Las unidades de su empresa: `VOLVO-9800-01` y `VOLVO-9800-02` |
 | `chofer` | Chofer | Solo la unidad que opera: `VOLVO-9800-01` |
 | `chofer-otro` | Chofer | Solo la unidad que opera: `VOLVO-9800-02` |
 
