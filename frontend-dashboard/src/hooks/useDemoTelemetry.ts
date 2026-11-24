@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { SensorKey } from "../lib/sensors";
+import { PROTOTIPO, SENSORS, type SensorKey } from "../lib/sensors";
 import type { AlertEvent, SecurityEvent, Sensores, TelemetryEvent } from "../types/telemetry";
 import type { ConnectionState } from "./useLiveTelemetry";
 import { DEMO_EMPRESAS } from "./useSession";
@@ -15,14 +15,14 @@ interface DemoBus {
   silencioTras?: number; // deja de transmitir tras N ciclos (simula pérdida de conexión)
 }
 
-const TODOS: SensorKey[] = ["ac_temp_c", "wc_nivel_pct", "wc_puerta_abierta", "luz_interior_lux"];
-const SIN_WC: SensorKey[] = ["ac_temp_c", "luz_interior_lux"];
+const CATALOGO: SensorKey[] = SENSORS.map((m) => m.key);
+const URBANO: SensorKey[] = ["ac_temp_c", "luz_interior_lux", "cabina_temp_c", "cabina_humedad_pct", "cabina_co2_ppm", "extintor_presion_ok", "salida_emergencia_abierta"];
 
 const CONFIG: Record<string, Omit<DemoBus, "id">> = {
-  "VOLVO-9800-01": { sensores: TODOS, acBase: 22 }, // foráneo con sanitario
-  "VOLVO-9800-02": { sensores: TODOS, acBase: 23 },
-  "VOLVO-9800-03": { sensores: SIN_WC, acBase: 21 }, // urbano: sin sanitario
-  "VOLVO-9700-04": { sensores: TODOS, acBase: 29.5 }, // A/C con falla: sobre el rango
+  "VOLVO-9800-01": { sensores: PROTOTIPO, acBase: 22 }, // el prototipo real: 3 sensores
+  "VOLVO-9800-02": { sensores: CATALOGO, acBase: 23 }, // catálogo completo (10)
+  "VOLVO-9800-03": { sensores: URBANO, acBase: 21 }, // urbano: sin sanitario
+  "VOLVO-9700-04": { sensores: PROTOTIPO, acBase: 29.5 }, // prototipo con A/C fallando
   "VOLVO-7900-05": { sensores: ["luz_interior_lux"], acBase: 22, silencioTras: 12 }, // solo luz; se desconecta
   // VOLVO-9800-06 no tiene configuración: asignada pero nunca envía datos (instalación pendiente).
 };
@@ -43,6 +43,12 @@ interface Estado {
   nivel: number;
   puerta: boolean;
   lux: number;
+  cabina: number;
+  humedad: number;
+  co2: number;
+  agua: number;
+  extintor: boolean;
+  salida: boolean;
 }
 
 export function useDemoTelemetry() {
@@ -55,7 +61,21 @@ export function useDemoTelemetry() {
     let ciclo = 0;
     const seq: Record<string, number> = {};
     const st: Record<string, Estado> = Object.fromEntries(
-      DEMO_FLEET.map((b) => [b.id, { ac: b.acBase, nivel: 40 + Math.random() * 50, puerta: false, lux: 320 }]),
+      DEMO_FLEET.map((b) => [
+        b.id,
+        {
+          ac: b.acBase,
+          nivel: 40 + Math.random() * 50,
+          puerta: false,
+          lux: 320,
+          cabina: 24,
+          humedad: 50,
+          co2: 700,
+          agua: 30 + Math.random() * 60,
+          extintor: true,
+          salida: false,
+        },
+      ]),
     );
 
     const tick = () => {
@@ -70,6 +90,12 @@ export function useDemoTelemetry() {
         p.nivel = clamp(p.nivel - Math.random() * 0.5, 5, 100);
         if (Math.random() < 0.08) p.puerta = !p.puerta;
         p.lux = walk(p.lux, 40, 20, 600);
+        p.cabina = walk(p.cabina, 0.6, 20, 31);
+        p.humedad = walk(p.humedad, 3, 25, 75);
+        p.co2 = walk(p.co2, 120, 450, 1600);
+        p.agua = clamp(p.agua - Math.random() * 0.4, 5, 100);
+        if (Math.random() < 0.01) p.extintor = !p.extintor;
+        if (Math.random() < 0.02) p.salida = !p.salida;
 
         // Solo se incluyen los sensores instalados en esa unidad.
         const sensores: Sensores = {};
@@ -77,6 +103,12 @@ export function useDemoTelemetry() {
         if (bus.sensores.includes("wc_nivel_pct")) sensores.wc_nivel_pct = Number(p.nivel.toFixed(1));
         if (bus.sensores.includes("wc_puerta_abierta")) sensores.wc_puerta_abierta = p.puerta;
         if (bus.sensores.includes("luz_interior_lux")) sensores.luz_interior_lux = Math.round(p.lux);
+        if (bus.sensores.includes("cabina_temp_c")) sensores.cabina_temp_c = Number(p.cabina.toFixed(1));
+        if (bus.sensores.includes("cabina_humedad_pct")) sensores.cabina_humedad_pct = Math.round(p.humedad);
+        if (bus.sensores.includes("cabina_co2_ppm")) sensores.cabina_co2_ppm = Math.round(p.co2);
+        if (bus.sensores.includes("wc_agua_pct")) sensores.wc_agua_pct = Number(p.agua.toFixed(1));
+        if (bus.sensores.includes("extintor_presion_ok")) sensores.extintor_presion_ok = p.extintor;
+        if (bus.sensores.includes("salida_emergencia_abierta")) sensores.salida_emergencia_abierta = p.salida;
 
         seq[bus.id] = (seq[bus.id] ?? 0) + 1;
         batch.push({ bus_id: bus.id, seq: seq[bus.id], timestamp: now, received_at: now, sensores });

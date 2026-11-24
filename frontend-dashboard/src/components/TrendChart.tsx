@@ -17,22 +17,24 @@ export function TrendChart({ history }: { history: TelemetryEvent[] }) {
     return <p className="grid h-64 place-items-center text-sm text-muted">Esperando datos de esta unidad…</p>;
   }
   const key = meta.key;
-  const esPuerta = key === "wc_puerta_abierta";
+  const esBool = meta.tipo === "booleano";
+  const textoBool = (v: number) => (meta.tipo === "booleano" ? (v ? meta.textos.si : meta.textos.no) : String(v));
 
   const data = history
     .filter((t) => tieneSensor(t.sensores, key))
     .map((t) => ({
       t: Date.parse(t.timestamp),
-      v: esPuerta ? (t.sensores.wc_puerta_abierta ? 1 : 0) : Number(t.sensores[key]),
+      v: esBool ? (t.sensores[key] ? 1 : 0) : Number(t.sensores[key]),
     }));
 
   // Alternativa textual de la gráfica (y lectura rápida para todos): actual, mínimo y máximo.
   const valores = data.map((d) => d.v);
-  const fmt = (v: number) => (esPuerta ? (v ? "Abierta" : "Cerrada") : `${v.toFixed(1)} ${meta.unit}`);
+  const fmt = (v: number) =>
+    meta.tipo === "booleano" ? textoBool(v) : `${v.toFixed(meta.decimales)}${meta.unit ? ` ${meta.unit}` : ""}`;
   const resumen =
     valores.length > 0
-      ? esPuerta
-        ? [{ k: "Actual", v: fmt(valores.at(-1)!) }, { k: "Aperturas", v: String(contarAperturas(valores)) }]
+      ? meta.tipo === "booleano"
+        ? [{ k: "Actual", v: fmt(valores.at(-1)!) }, { k: `Veces "${meta.textos.si}"`, v: String(contarAperturas(valores)) }]
         : [
             { k: "Actual", v: fmt(valores.at(-1)!) },
             { k: "Mínimo", v: fmt(Math.min(...valores)) },
@@ -91,10 +93,10 @@ export function TrendChart({ history }: { history: TelemetryEvent[] }) {
                 tick={AXIS}
                 axisLine={false}
                 tickLine={false}
-                width={48}
-                domain={esPuerta ? [0, 1] : ["auto", "auto"]}
-                ticks={esPuerta ? [0, 1] : undefined}
-                tickFormatter={esPuerta ? (v: number) => (v ? "Abierta" : "Cerrada") : undefined}
+                domain={esBool ? [0, 1] : ["auto", "auto"]}
+                ticks={esBool ? [0, 1] : undefined}
+                tickFormatter={esBool ? textoBool : undefined}
+                width={esBool ? 84 : 48}
               />
               {meta.limites.map((l) => (
                 <ReferenceLine key={l} y={l} stroke={C.warn} strokeDasharray="4 4" strokeOpacity={0.7} />
@@ -110,7 +112,7 @@ export function TrendChart({ history }: { history: TelemetryEvent[] }) {
                 }}
               />
               <Line
-                type={esPuerta ? "stepAfter" : "monotone"}
+                type={esBool ? "stepAfter" : "monotone"}
                 dataKey="v"
                 stroke={C.accent}
                 strokeWidth={2}

@@ -1,0 +1,17 @@
+{
+  "_comentario": "Vector de prueba con solo los 3 sensores del prototipo (catálogo opcional, v1.1). La clave es SOLO para tests; nunca usarla en un dispositivo.",
+  "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "canonical": "{\"bus_id\":\"VOLVO-9800-01\",\"nonce\":\"e5f6a7b8\",\"sensores\":{\"ac_temp_c\":22.0,\"wc_nivel_pct\":64.5,\"wc_puerta_abierta\":true},\"seq\":2,\"timestamp\":\"2026-11-23T23:30:05Z\"}",
+  "message": {
+    "bus_id": "VOLVO-9800-01",
+    "seq": 2,
+    "timestamp": "2026-11-23T23:30:05Z",
+    "nonce": "e5f6a7b8",
+    "sensores": {
+      "ac_temp_c": 22.0,
+      "wc_nivel_pct": 64.5,
+      "wc_puerta_abierta": true
+    },
+    "signature": "6cb45bad633196948b07836ddd4665d7d6209784b584e168ccff867536eb089a"
+  }
+}

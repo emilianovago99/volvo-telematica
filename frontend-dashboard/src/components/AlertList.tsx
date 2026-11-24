@@ -37,7 +37,7 @@ export function AlertList({ alerts, tecnico, now }: { alerts: AlertEvent[]; tecn
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium text-ink">{a.mensaje}</p>
             <p className="tabular mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
-              {a.valor !== null && <span>Valor {a.valor}</span>}
+              {a.valor != null && <span>Valor {a.valor}</span>}
               {tecnico && <code className="rounded bg-canvas px-1.5 py-0.5 font-mono text-xs">{a.tipo}</code>}
             </p>
           </div>

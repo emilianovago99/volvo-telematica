@@ -24,6 +24,14 @@ CREATE TABLE telematica.telemetria (
     wc_nivel_pct       NUMERIC(5,2)  CHECK (wc_nivel_pct BETWEEN 0 AND 100),
     wc_puerta_abierta  BOOLEAN,
     luz_interior_lux   NUMERIC(8,1)  CHECK (luz_interior_lux >= 0),
+    -- Resto del catálogo (docs/sensores-configurables.md). Todas las columnas de sensores admiten NULL:
+    -- cada unidad reporta solo los sensores que tiene instalados.
+    cabina_temp_c      NUMERIC(5,2)  CHECK (cabina_temp_c BETWEEN -40 AND 85),
+    cabina_humedad_pct NUMERIC(5,2)  CHECK (cabina_humedad_pct BETWEEN 0 AND 100),
+    cabina_co2_ppm     NUMERIC(7,1)  CHECK (cabina_co2_ppm BETWEEN 0 AND 10000),
+    wc_agua_pct        NUMERIC(5,2)  CHECK (wc_agua_pct BETWEEN 0 AND 100),
+    extintor_presion_ok        BOOLEAN,
+    salida_emergencia_abierta  BOOLEAN,
     CONSTRAINT telemetria_bus_seq_uq UNIQUE (bus_id, seq)
 );
 CREATE INDEX telemetria_bus_ts_idx ON telematica.telemetria (bus_id, ts_recepcion DESC);

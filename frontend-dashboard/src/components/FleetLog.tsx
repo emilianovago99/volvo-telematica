@@ -76,7 +76,7 @@ export function FleetLog({
                       </span>
                       <span>
                         <span className="font-medium text-ink">{a.mensaje}</span>
-                        {a.valor !== null && <span className="tabular block text-xs text-muted">Valor {a.valor}</span>}
+                        {a.valor != null && <span className="tabular block text-xs text-muted">Valor {a.valor}</span>}
                       </span>
                     </span>
                   </td>

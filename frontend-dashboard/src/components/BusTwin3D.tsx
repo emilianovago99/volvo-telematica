@@ -3,7 +3,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useRef, type MutableRefObject, type ReactNode } from "react";
 import { SRGBColorSpace, Vector3 } from "three";
 import logoUrl from "../assets/gatos-negros.jpg";
-import { THRESHOLDS, tieneSensor, type Estado } from "../lib/sensors";
+import { THRESHOLDS, estadoSensor, estadoZona, formatValor, tieneSensor, type Estado } from "../lib/sensors";
 import type { Sensores } from "../types/telemetry";
 
 /**
@@ -379,7 +379,9 @@ function Interior({
   const lux = sensores?.luz_interior_lux;
   const light = lux == null ? 0.15 : Math.min(1.6, Math.max(0.05, lux / 250));
   // Unidad sin sensores del sanitario (p. ej. urbano sin WC): no se dibuja la cabina y hay más asientos.
-  const conSanitario = tieneSensor(sensores, "wc_nivel_pct") || tieneSensor(sensores, "wc_puerta_abierta");
+  const conSanitario =
+    tieneSensor(sensores, "wc_nivel_pct") || tieneSensor(sensores, "wc_puerta_abierta") || tieneSensor(sensores, "wc_agua_pct");
+  const conExtintor = tieneSensor(sensores, "extintor_presion_ok");
   return (
     <group>
       {/* Chasis bajo el piso y piso */}
@@ -411,6 +413,22 @@ function Interior({
         </mesh>
       ))}
 
+      {/* Extintor junto al puesto de conducción (solo si su sensor está instalado) */}
+      {conExtintor && sensores && (
+        <group position={[4.75, Y.floor, -1.02]}>
+          <mesh position={[0, 0.3, 0]}>
+            <cylinderGeometry args={[0.09, 0.09, 0.6, 20]} />
+            <meshStandardMaterial
+              color="#c81e1e"
+              roughness={0.35}
+              emissive={stateColor(estadoSensor("extintor_presion_ok", sensores))}
+              emissiveIntensity={0.15}
+            />
+          </mesh>
+          <B p={[0, 0.66, 0]} s={[0.06, 0.12, 0.06]} color={C.trim} />
+        </group>
+      )}
+
       {conSanitario ? (
         <Cabin sensores={sensores} wc={estados.wc} />
       ) : (
@@ -437,6 +455,17 @@ function Interior({
       ))}
       {view === "interior" &&
         [-3, 0, 3].map((x) => <pointLight key={x} position={[x, 2.5, 0]} intensity={light * 2} distance={5} color="#ffe9b0" />)}
+    </group>
+  );
+}
+
+/** Escotilla de emergencia en el techo; se levanta cuando el sensor indica "abierta". */
+function EmergencyHatch({ abierta }: { abierta: boolean }) {
+  const estado: Estado = abierta ? "atencion" : "normal";
+  return (
+    <group position={[-2.3, Y.top + 0.15, 0.45]} rotation={[0, 0, abierta ? 0.6 : 0]}>
+      <B p={[-0.45, 0.03, 0]} s={[0.9, 0.06, 0.8]} color="#d8dde2" />
+      <B p={[-0.45, 0.065, 0]} s={[0.92, 0.012, 0.82]} color={stateColor(estado)} emissive={stateColor(estado)} glow={0.4} />
     </group>
   );
 }
@@ -562,6 +591,9 @@ export function BusTwin3D({
         <Front />
         <Rear />
         {!interior && <Roof ac={estados.ac} />}
+        {!interior && sensores?.salida_emergencia_abierta != null && (
+          <EmergencyHatch abierta={sensores.salida_emergencia_abierta} />
+        )}
         <Wheels />
         <Suspense fallback={null}>
           <Logos />
@@ -574,11 +606,37 @@ export function BusTwin3D({
             A/C {sensores.ac_temp_c.toFixed(1)} °C
           </Tag>
         )}
-        {sensores && (sensores.wc_nivel_pct != null || sensores.wc_puerta_abierta != null) && (
+        {sensores && (sensores.wc_nivel_pct != null || sensores.wc_puerta_abierta != null || sensores.wc_agua_pct != null) && (
           <Tag position={interior ? [-5.2, 3.0, -0.6] : [-5.0, 3.6, -0.6]} estado={estados.wc}>
             Sanitario
             {sensores.wc_nivel_pct != null && ` ${Math.round(sensores.wc_nivel_pct)} %`}
             {sensores.wc_puerta_abierta != null && ` · ${abierta ? "abierta" : "cerrada"}`}
+            {sensores.wc_agua_pct != null && ` · agua ${Math.round(sensores.wc_agua_pct)} %`}
+          </Tag>
+        )}
+        {sensores && (sensores.cabina_temp_c != null || sensores.cabina_humedad_pct != null || sensores.cabina_co2_ppm != null) && (
+          <Tag
+            position={interior ? [-1.5, 2.3, 0.2] : [-1.5, 3.6, 0]}
+            estado={estadoZona([
+              estadoSensor("cabina_temp_c", sensores),
+              estadoSensor("cabina_humedad_pct", sensores),
+              estadoSensor("cabina_co2_ppm", sensores),
+            ])}
+          >
+            Cabina
+            {sensores.cabina_temp_c != null && ` ${formatValor("cabina_temp_c", sensores)} °C`}
+            {sensores.cabina_humedad_pct != null && ` · ${formatValor("cabina_humedad_pct", sensores)} %`}
+            {sensores.cabina_co2_ppm != null && ` · ${formatValor("cabina_co2_ppm", sensores)} ppm`}
+          </Tag>
+        )}
+        {sensores?.extintor_presion_ok != null && (
+          <Tag position={interior ? [4.75, 1.9, -1.0] : [5.0, 2.4, -1.7]} estado={estadoSensor("extintor_presion_ok", sensores)}>
+            Extintor · {formatValor("extintor_presion_ok", sensores).toLowerCase()}
+          </Tag>
+        )}
+        {sensores?.salida_emergencia_abierta != null && (
+          <Tag position={[-2.75, interior ? 3.3 : 3.95, 0.45]} estado={estadoSensor("salida_emergencia_abierta", sensores)}>
+            Salida emergencia · {formatValor("salida_emergencia_abierta", sensores).toLowerCase()}
           </Tag>
         )}
         {sensores?.luz_interior_lux != null && (
