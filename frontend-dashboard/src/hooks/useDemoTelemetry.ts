@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { PROTOTIPO, SENSORS, type SensorKey } from "../lib/sensors";
 import type { AlertEvent, SecurityEvent, Sensores, TelemetryEvent } from "../types/telemetry";
 import type { ConnectionState } from "./useLiveTelemetry";
+import { DEMO_EMPRESAS } from "./useSession";
 
 // Datos simulados SOLO para desarrollo de UI sin backend: `npm run dev` y abrir /?demo
 // Misma forma de retorno que useLiveTelemetry.
@@ -17,15 +18,19 @@ interface DemoBus {
 const CATALOGO: SensorKey[] = SENSORS.map((m) => m.key);
 const URBANO: SensorKey[] = ["ac_temp_c", "luz_interior_lux", "cabina_temp_c", "cabina_humedad_pct", "cabina_co2_ppm", "extintor_presion_ok", "salida_emergencia_abierta"];
 
-export const DEMO_FLEET: DemoBus[] = [
-  { id: "VOLVO-9800-01", sensores: PROTOTIPO, acBase: 22 }, // el prototipo real: 3 sensores
-  { id: "VOLVO-9800-02", sensores: CATALOGO, acBase: 23 }, // catálogo completo (10)
-  { id: "VOLVO-7900-03", sensores: URBANO, acBase: 21 }, // urbano: sin sanitario
-  { id: "VOLVO-9700-04", sensores: PROTOTIPO, acBase: 29.5 }, // prototipo con A/C fallando
-  { id: "VOLVO-7900-05", sensores: ["luz_interior_lux"], acBase: 22, silencioTras: 12 }, // solo luz; se desconecta
-];
-/** Unidad asignada que nunca envía datos (instalación pendiente). */
-export const DEMO_SIN_DATOS = "VOLVO-9800-06";
+const CONFIG: Record<string, Omit<DemoBus, "id">> = {
+  "VOLVO-9800-01": { sensores: PROTOTIPO, acBase: 22 }, // el prototipo real: 3 sensores
+  "VOLVO-9800-02": { sensores: CATALOGO, acBase: 23 }, // catálogo completo (10)
+  "VOLVO-9800-03": { sensores: URBANO, acBase: 21 }, // urbano: sin sanitario
+  "VOLVO-9700-04": { sensores: PROTOTIPO, acBase: 29.5 }, // prototipo con A/C fallando
+  "VOLVO-7900-05": { sensores: ["luz_interior_lux"], acBase: 22, silencioTras: 12 }, // solo luz; se desconecta
+  // VOLVO-9800-06 no tiene configuración: asignada pero nunca envía datos (instalación pendiente).
+};
+
+/** Unidades de las empresas demo (useSession.ts) que transmiten, con su configuración. */
+export const DEMO_FLEET: DemoBus[] = DEMO_EMPRESAS.flatMap((e) => e.buses)
+  .filter((id) => id in CONFIG)
+  .map((id) => ({ id, ...CONFIG[id] }));
 
 const MAX = 600;
 const ATAQUES = ["firma_invalida", "replay_seq", "fuera_de_ventana", "replay_nonce"];

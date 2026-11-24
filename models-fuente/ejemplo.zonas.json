@@ -1,0 +1,27 @@
+{
+  "ac_temp_c": {
+    "nodos": [
+      "HVAC_Roof_Unit"
+    ],
+    "efecto": "color",
+    "ancla": "Label_HVAC"
+  },
+  "wc_nivel_pct": {
+    "nodos": [
+      "Toilet_Tank"
+    ],
+    "efecto": "nivel"
+  },
+  "wc_puerta_abierta": {
+    "nodos": [
+      "Toilet_Door"
+    ],
+    "efecto": "resaltar"
+  },
+  "luz_interior_lux": {
+    "nodos": [
+      "Ceiling_Light_*"
+    ],
+    "efecto": "emisivo"
+  }
+}

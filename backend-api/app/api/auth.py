@@ -60,6 +60,9 @@ async def me(request: Request) -> JSONResponse:
         "username": session.principal.username,
         "role": session.principal.role,
         "buses": sorted(session.principal.buses),
+        "empresas": [
+            {"id": e.id, "nombre": e.nombre, "buses": list(e.buses)} for e in session.principal.empresas
+        ],
     }, headers={"Cache-Control": "no-store"})
 
 

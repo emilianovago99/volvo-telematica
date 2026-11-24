@@ -1,5 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertList } from "./components/AlertList";
+import { EmpresaSwitcher, type EmpresaItem } from "./components/EmpresaSwitcher";
+import { FleetLog } from "./components/FleetLog";
 import { Count, Section } from "./components/Section";
 import { SecurityLog } from "./components/SecurityLog";
 import { SensorCards } from "./components/SensorCards";
@@ -11,13 +13,14 @@ import { IconWarning } from "./components/icons";
 import { useDemoTelemetry } from "./hooks/useDemoTelemetry";
 import { useLiveTelemetry } from "./hooks/useLiveTelemetry";
 import { useNow } from "./hooks/useNow";
-import { useDemoSession, useSession, type SessionStatus, type User } from "./hooks/useSession";
+import { useDemoSession, useSession, type Empresa, type SessionStatus, type User } from "./hooks/useSession";
 import { formatHora, formatRelativo } from "./lib/format";
 import { SENSORS, estadoSensor, estadoZona, puertaAbiertaSegundos, sensoresPresentes } from "./lib/sensors";
 import type { TelemetryEvent } from "./types/telemetry";
 
 // Modo demo solo en desarrollo (`npm run dev` → http://localhost:5173/?demo): datos simulados y
-// sesión ficticia de técnico, sin backend ni Keycloak. En producción siempre sesión y datos reales.
+// sesión ficticia (técnico por defecto; /?demo=responsable o /?demo=chofer), sin backend ni Keycloak.
+// En producción siempre sesión y datos reales.
 const DEMO = import.meta.env.DEV && new URLSearchParams(location.search).has("demo");
 const useTelemetry = DEMO ? useDemoTelemetry : useLiveTelemetry;
 const useAuth = DEMO ? useDemoSession : useSession;
@@ -34,16 +37,38 @@ function hayAtencion(history: TelemetryEvent[]): boolean {
 }
 
 /**
- * Visibilidad por rol (grupos de Keycloak → backend-api/app/security/auth.py):
- *  - chofer:      estado de su unidad y alertas.
- *  - responsable: + tendencias.
- *  - tecnico:     + datos técnicos (códigos, secuencia) y bitácora de seguridad.
+ * Visibilidad por rol (grupos de Keycloak → backend-api/app/security/auth.py; el backend solo envía
+ * por /ws/live las unidades que el usuario puede ver):
+ *  - chofer:      solo la unidad que opera: gemelo, sensores y alertas.
+ *  - responsable: las unidades de su empresa + tendencias.
+ *  - tecnico:     todas las empresas, bitácora general de todas las unidades, datos técnicos
+ *                 (códigos, secuencia) y bitácora de ciberseguridad.
  */
+/** Empresa abierta por el técnico, guardada en el hash (#empresa=<id>). */
+const empresaEnUrl = () => new URLSearchParams(location.hash.slice(1)).get("empresa") ?? undefined;
+
 function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   const { state, telemetry, alerts, securityEvents, accepted } = useTelemetry();
   const now = useNow();
-  const [selected, setSelected] = useState<string>();
+  const [empresaSel, setEmpresaSel] = useState(empresaEnUrl);
+  const [busSel, setBusSel] = useState<string>();
   const tecnico = user.role === "tecnico";
+  const chofer = user.role === "chofer";
+  const tituloRef = useRef<HTMLHeadingElement>(null);
+
+  // Técnico: la empresa abierta vive en el historial, así "atrás" del navegador regresa a Empresas.
+  useEffect(() => {
+    const onPop = () => {
+      setEmpresaSel(empresaEnUrl());
+      setBusSel(undefined);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  // Backend anterior sin empresas: se agrupan todas las unidades asignadas en una sola.
+  const empresas: Empresa[] = user.empresas?.length ? user.empresas : [{ id: "", nombre: "", buses: user.buses }];
+  const empresaDe = (busId: string) => empresas.find((e) => e.buses.includes(busId));
 
   // Historial por unidad (ventana de tendencias).
   const porBus = useMemo(() => {
@@ -58,8 +83,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
     return map;
   }, [telemetry]);
 
-  // Las unidades asignadas aparecen aunque todavía no hayan enviado datos.
-  const units = [...new Set([...user.buses, ...porBus.keys()])].sort().map((id): UnitItem => {
+  const unitItem = (id: string): UnitItem => {
     const h = porBus.get(id) ?? [];
     const last = h.at(-1);
     return {
@@ -67,12 +91,42 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
       status: !last ? "sin_datos" : hayAtencion(h) ? "atencion" : "normal",
       stale: !!last && now - Date.parse(last.received_at) > STALE_MS,
       ultima: last?.timestamp,
-      alertas: alerts.filter((a) => a.bus_id === id).length,
       sensores: sensoresPresentes(last?.sensores).length,
+      alertas: alerts.filter((a) => a.bus_id === id).length,
     };
-  });
+  };
 
-  const busId = selected ?? units[0]?.id;
+  // Las unidades asignadas aparecen aunque todavía no hayan enviado datos.
+  const flota = empresas.map((e) => ({ empresa: e, units: [...e.buses].sort().map(unitItem) }));
+  // Técnico: sin empresa elegida (o con una que no existe) se muestra la capa de Empresas.
+  const actual = tecnico ? flota.find((f) => f.empresa.id === empresaSel) : flota[0];
+  const enEmpresas = tecnico && !actual;
+  const units = actual?.units ?? [];
+
+  const resumen: EmpresaItem[] = flota.map(({ empresa, units: us }) => ({
+    id: empresa.id,
+    nombre: empresa.nombre,
+    unidades: us.length,
+    atencion: us.filter((u) => u.status === "atencion").length,
+    sinDatos: us.filter((u) => u.status === "sin_datos" || u.stale).length,
+    alertas: us.reduce((n, u) => n + u.alertas, 0),
+  }));
+
+  /** Cambia de capa (Empresas ⇄ unidades de una empresa) y lleva el foco al nuevo título. */
+  const irA = (empresaId: string | undefined, busId?: string) => {
+    const url = location.pathname + location.search + (empresaId ? `#empresa=${encodeURIComponent(empresaId)}` : "");
+    window.history.pushState(null, "", url);
+    setEmpresaSel(empresaId);
+    setBusSel(busId);
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: 0 });
+      tituloRef.current?.focus({ preventScroll: true });
+    });
+  };
+  /** Desde la bitácora general: abre la empresa de la unidad con esa unidad seleccionada. */
+  const abrirUnidad = (busId: string) => irA(empresaDe(busId)?.id, busId);
+
+  const busId = units.some((u) => u.id === busSel) ? busSel : units[0]?.id;
   const history = (busId && porBus.get(busId)) || [];
   const latest = history.at(-1);
   const s = latest?.sensores;
@@ -95,11 +149,26 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
     luz: s && estadoSensor("luz_interior_lux", s),
   };
 
+  const nombreEmpresa = actual?.empresa.nombre;
+  const nUnidades = `${units.length} ${units.length === 1 ? "unidad" : "unidades"}`;
+  const titulo = chofer ? "Mi unidad" : enEmpresas ? "Empresas" : tecnico ? nombreEmpresa : "Unidades";
+  const subtitulo = chofer
+    ? [busId, nombreEmpresa].filter(Boolean).join(" · ")
+    : enEmpresas
+      ? `${empresas.length} ${empresas.length === 1 ? "empresa" : "empresas"} · ${user.buses.length} unidades en total`
+      : tecnico
+        ? nUnidades
+        : [nombreEmpresa, nUnidades].filter(Boolean).join(" · ");
 
   return (
     <div className="min-h-screen">
+      {/* Sin cambiar el hash: el hash guarda la empresa abierta del técnico. */}
       <a
         href="#contenido"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById("contenido")?.focus();
+        }}
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2 focus:text-sm focus:shadow"
       >
         Saltar al contenido
@@ -119,17 +188,34 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
 
       <main id="contenido" tabIndex={-1} className="mx-auto max-w-7xl space-y-6 px-4 py-6 outline-none sm:px-6 sm:py-8">
         <div className="space-y-4">
+          {tecnico && !enEmpresas && (
+            <nav aria-label="Ruta de navegación">
+              <button
+                onClick={() => irA(undefined)}
+                className="-mx-2 inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-sm font-medium text-accent transition-colors duration-200 hover:bg-accent-soft"
+              >
+                <span aria-hidden>←</span> Empresas
+              </button>
+            </nav>
+          )}
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-ink">
-              {user.role === "chofer" ? "Mi unidad" : "Unidades"}
+            <h1 ref={tituloRef} tabIndex={-1} className="text-2xl font-semibold tracking-tight text-ink outline-none">
+              {titulo}
             </h1>
-            <p className="text-sm text-muted">Estado en vivo de los sistemas de carrocería.</p>
+            <p className="tabular text-sm text-muted">
+              {subtitulo ? `${subtitulo} · ` : ""}Estado en vivo de los sistemas de carrocería.
+            </p>
           </div>
-          <UnitSwitcher units={units} selected={busId} onSelect={setSelected} now={now} />
+
+          {enEmpresas && <EmpresaSwitcher empresas={resumen} onSelect={(id) => irA(id)} />}
+
+          {/* El chofer solo opera una unidad: no hay nada que elegir. */}
+          {!chofer && !enEmpresas && <UnitSwitcher units={units} selected={busId} onSelect={setBusSel} now={now} />}
+          {chofer && !busId && <p className="text-sm text-muted">Tu cuenta no tiene una unidad asignada.</p>}
         </div>
 
         {busId && (
-          <>
+          <div className="space-y-6">
             <div className="grid gap-6 lg:grid-cols-3">
               <div className="lg:col-span-2">
                 <TwinCard busId={busId} sensores={s} estados={estados} />
@@ -137,7 +223,9 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
 
               <div className="space-y-4">
                 <div className="flex items-baseline justify-between gap-2">
-                  <h2 className="tabular text-[15px] font-semibold text-ink">{busId}</h2>
+                  <h2 className="tabular text-[15px] font-semibold text-ink">
+                    {busId}
+                  </h2>
                   {latest && (
                     <span className="tabular text-xs text-muted">
                       Lectura {formatHora(latest.timestamp)}
@@ -158,28 +246,43 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
               </div>
             </div>
 
-            <div className={`grid gap-6 ${user.role !== "chofer" ? "lg:grid-cols-5" : ""}`}>
+            <div className={`grid gap-6 ${!chofer ? "lg:grid-cols-5" : ""}`}>
               <Section
                 title="Alertas"
                 meta={busAlerts.length > 0 && <Count n={busAlerts.length} label="alertas" />}
-                className={user.role !== "chofer" ? "lg:col-span-2" : ""}
+                className={!chofer ? "lg:col-span-2" : ""}
               >
                 <AlertList alerts={busAlerts} tecnico={tecnico} now={now} />
               </Section>
 
-              {user.role !== "chofer" && (
+              {!chofer && (
                 <Section title="Tendencias" meta={<span className="text-xs text-muted">últimos 30 min</span>} className="lg:col-span-3">
                   <TrendChart history={history} />
                 </Section>
               )}
             </div>
-          </>
+          </div>
+        )}
+
+        {enEmpresas && (
+          <Section
+            title="Bitácora general"
+            meta={alerts.length > 0 && <Count n={alerts.length} label="alertas en todas las unidades" />}
+            action={<span className="text-xs text-muted">todas las empresas y unidades · sesión actual</span>}
+          >
+            <FleetLog
+              alerts={alerts}
+              empresaDe={(id) => empresaDe(id)?.nombre || "—"}
+              onOpen={abrirUnidad}
+              now={now}
+            />
+          </Section>
         )}
 
         {/* El backend no difunde eventos de seguridad por /ws/live (pueden contener datos controlados
             por un atacante; ver backend-api/app/ws/manager.py). La sección solo aparece si llegan,
             p. ej. en modo demo o cuando exista un endpoint dedicado para técnicos. */}
-        {tecnico && securityEvents.length > 0 && (
+        {enEmpresas && securityEvents.length > 0 && (
           <Section title="Ciberseguridad" meta={<span className="text-xs text-muted">mensajes rechazados por el servidor</span>}>
             <SecurityLog events={securityEvents} aceptados={accepted} />
           </Section>

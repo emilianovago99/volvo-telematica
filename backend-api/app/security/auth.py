@@ -27,11 +27,20 @@ GROUP_ROLES: dict[str, Role] = {
 
 
 @dataclass(frozen=True)
+class Empresa:
+    id: str
+    nombre: str
+    buses: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Principal:
     subject: str
     username: str
     role: Role
     buses: frozenset[str]
+    # Empresas visibles, limitadas a las unidades que el usuario puede ver.
+    empresas: tuple[Empresa, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -47,14 +56,80 @@ class LoginAttempt:
     expires_at: float
 
 
-def load_assignments(path: Path) -> dict[str, list[str]]:
+@dataclass(frozen=True)
+class Assignments:
+    """Empresas con sus unidades y alcance por usuario (subject de OIDC).
+
+    Formato de ``assignments.json``::
+
+        {"empresas": {"<id>": {"nombre": "...", "buses": ["..."]}},
+         "usuarios": {"<subject>": {"empresa": "<id>", "bus": "<bus_id>"}}}
+
+    El alcance depende del rol con el que inicia sesión:
+      - tecnico:     todas las empresas y todas sus unidades (basta con figurar en ``usuarios``).
+      - responsable: todas las unidades de su ``empresa``.
+      - chofer:      solo el ``bus`` que opera, que debe pertenecer a su ``empresa``.
+    """
+
+    empresas: dict[str, Empresa]
+    usuarios: dict[str, dict[str, str]]
+
+    def scope(self, subject: str, role: Role) -> tuple[Empresa, ...]:
+        """Empresas visibles para el usuario; vacío si no tiene alcance válido para ese rol."""
+        entry = self.usuarios.get(subject)
+        if entry is None:
+            return ()
+        if role == "tecnico":
+            return tuple(e for e in self.empresas.values() if e.buses)
+        empresa = self.empresas.get(entry.get("empresa", ""))
+        if empresa is None or not empresa.buses:
+            return ()
+        if role == "responsable":
+            return (empresa,)
+        bus = entry.get("bus")
+        if bus is None or bus not in empresa.buses:
+            return ()
+        return (Empresa(empresa.id, empresa.nombre, (bus,)),)
+
+
+def load_assignments(path: Path) -> Assignments:
     data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or not all(
-        isinstance(k, str) and isinstance(v, list) and all(isinstance(bus, str) for bus in v)
-        for k, v in data.items()
-    ):
+    if not isinstance(data, dict) or set(data) != {"empresas", "usuarios"}:
         raise ValueError("Formato de asignaciones inválido")
-    return data
+    raw_empresas, raw_usuarios = data["empresas"], data["usuarios"]
+    if not isinstance(raw_empresas, dict) or not isinstance(raw_usuarios, dict):
+        raise ValueError("Formato de asignaciones inválido")
+
+    empresas: dict[str, Empresa] = {}
+    owner: dict[str, str] = {}
+    for empresa_id, item in raw_empresas.items():
+        if not (
+            isinstance(item, dict)
+            and isinstance(item.get("nombre"), str)
+            and isinstance(item.get("buses"), list)
+            and all(isinstance(bus, str) for bus in item["buses"])
+        ):
+            raise ValueError(f"Empresa inválida: {empresa_id}")
+        for bus in item["buses"]:
+            if bus in owner:
+                raise ValueError(f"La unidad {bus} está asignada a más de una empresa")
+            owner[bus] = empresa_id
+        empresas[empresa_id] = Empresa(empresa_id, item["nombre"], tuple(sorted(set(item["buses"]))))
+
+    usuarios: dict[str, dict[str, str]] = {}
+    for subject, entry in raw_usuarios.items():
+        if not (
+            isinstance(entry, dict)
+            and set(entry) <= {"empresa", "bus"}
+            and all(isinstance(v, str) for v in entry.values())
+        ):
+            raise ValueError(f"Usuario inválido: {subject}")
+        if "empresa" in entry and entry["empresa"] not in empresas:
+            raise ValueError(f"Empresa desconocida para el usuario {subject}")
+        if "bus" in entry and owner.get(entry["bus"]) != entry.get("empresa"):
+            raise ValueError(f"La unidad del usuario {subject} no pertenece a su empresa")
+        usuarios[subject] = entry
+    return Assignments(empresas, usuarios)
 
 
 class AuthService:
@@ -126,12 +201,17 @@ class AuthService:
         ):
             raise ValueError("Identidad o grupos inválidos")
         roles = {GROUP_ROLES[group] for group in groups if group in GROUP_ROLES}
-        if len(roles) != 1 or subject not in self.assignments or not self.assignments[subject]:
-            raise ValueError("Usuario sin un rol único o sin unidades asignadas")
+        if len(roles) != 1:
+            raise ValueError("Usuario sin un rol único")
+        role = roles.pop()
+        empresas = self.assignments.scope(subject, role)
+        if not empresas:
+            raise ValueError("Usuario sin unidades asignadas para su rol")
         username = claims.get("preferred_username", subject)
         if not isinstance(username, str):
             raise ValueError("Nombre de usuario inválido")
-        principal = Principal(subject, username, roles.pop(), frozenset(self.assignments[subject]))
+        buses = frozenset(bus for empresa in empresas for bus in empresa.buses)
+        principal = Principal(subject, username, role, buses, empresas)
         token = secrets.token_urlsafe(32)
         expires_at = min(time.time() + self.settings.session_lifetime_s, float(claims["exp"]))
         self.sessions[token] = Session(principal, expires_at)
