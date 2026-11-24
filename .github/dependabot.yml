@@ -1,8 +1,44 @@
+# Las PRs de Dependabot van a `develop` y se agrupan para no saturar al equipo.
+# Se ignoran saltos MAYORES (rompen el stack acordado: Python 3.12, React 18, Vite 6);
+# esos se evalúan a mano en un issue.
 version: 2
 updates:
-  - { package-ecosystem: pip,            directory: /backend-api,        schedule: { interval: weekly } }
-  - { package-ecosystem: pip,            directory: /edge-device,        schedule: { interval: weekly } }
-  - { package-ecosystem: npm,            directory: /frontend-dashboard, schedule: { interval: weekly } }
-  - { package-ecosystem: docker,         directory: /backend-api,        schedule: { interval: weekly } }
-  - { package-ecosystem: docker,         directory: /frontend-dashboard, schedule: { interval: weekly } }
-  - { package-ecosystem: github-actions, directory: /,                   schedule: { interval: weekly } }
+  - package-ecosystem: pip
+    directory: /backend-api
+    target-branch: develop
+    schedule: { interval: weekly }
+    groups: { python-deps: { patterns: ["*"], update-types: [minor, patch] } }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]
+
+  - package-ecosystem: pip
+    directory: /edge-device
+    target-branch: develop
+    schedule: { interval: weekly }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]
+
+  - package-ecosystem: npm
+    directory: /frontend-dashboard
+    target-branch: develop
+    schedule: { interval: weekly }
+    groups: { frontend-deps: { patterns: ["*"], update-types: [minor, patch] } }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]
+
+  - package-ecosystem: docker
+    directory: /backend-api
+    target-branch: develop
+    schedule: { interval: weekly }
+    ignore:
+      - dependency-name: python
+        versions: [">= 3.13"]          # el reto fija Python 3.12; solo parches 3.12.x
+
+  - package-ecosystem: docker
+    directory: /frontend-dashboard
+    target-branch: develop
+    schedule: { interval: weekly }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule: { interval: weekly }
+    groups: { actions: { patterns: ["*"] } }

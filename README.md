@@ -39,7 +39,7 @@ sudo firewall-cmd --permanent --add-port=443/tcp --add-port=8883/tcp && sudo fir
 make up
 ```
 
-Simular un autobús sin hardware: ver `edge-device/README.md`.
+Guía completa (Docker, simulador de autobús, dashboard y pruebas de ataque): **[docs/ejecucion-local.md](docs/ejecucion-local.md)**.
 
 ## Documentación (entregables del reto)
 

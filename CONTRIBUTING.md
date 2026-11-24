@@ -20,8 +20,9 @@ Backend y Frontend.
 - Trabajo: `feat/<area>-<descripcion>`, `fix/<area>-<descripcion>`, `docs/<tema>`, `sec/<tema>`.
   Ej.: `feat/backend-repository-inserts`, `sec/mqtt-crl`.
 
-Configurar en GitHub → *Settings → Branches*: proteger `main` y `develop`, exigir checks `backend`, `edge`,
-`frontend`, `infra`, `secret-scan`, exigir revisión de CODEOWNERS y prohibir force-push.
+La protección de ramas, etiquetas, milestones y el backlog se aplican con `./scripts/github-setup.sh`
+(PR obligatorio, 1 aprobación, CI `backend`/`edge`/`secret-scan` en verde, historial lineal, sin force-push).
+La rama por defecto es `develop`: los PRs apuntan ahí; `main` solo recibe PRs desde `develop`.
 
 ## Commits (Conventional Commits)
 

@@ -3,6 +3,16 @@ import type { AlertEvent, LiveEnvelope, SecurityEvent, TelemetryEvent } from "..
 
 const MAX_HISTORY = 300;
 
+function parseEnvelope(raw: unknown): LiveEnvelope | null {
+  if (typeof raw !== "string") return null;
+  try {
+    // TODO(frontend): validar forma del mensaje en tiempo de ejecución (no confiar ciegamente).
+    return JSON.parse(raw) as LiveEnvelope;
+  } catch {
+    return null;
+  }
+}
+
 export type ConnectionState = "conectando" | "en_linea" | "desconectado";
 
 /** Suscripción a /ws/live con reconexión exponencial. ESQUELETO: el estado es solo en memoria. */
@@ -26,13 +36,8 @@ export function useLiveTelemetry() {
         setState("en_linea");
       };
       ws.onmessage = (ev) => {
-        let msg: LiveEnvelope;
-        try {
-          msg = JSON.parse(ev.data) as LiveEnvelope;
-        } catch {
-          return;
-        }
-        // TODO(frontend): validar forma del mensaje en tiempo de ejecución (no confiar ciegamente).
+        const msg = parseEnvelope(ev.data);
+        if (!msg) return;
         if (msg.type === "telemetry") setTelemetry((p) => [...p, msg.data].slice(-MAX_HISTORY));
         if (msg.type === "alert") setAlerts((p) => [msg.data, ...p].slice(0, MAX_HISTORY));
         if (msg.type === "security_event") setSecurityEvents((p) => [msg.data, ...p].slice(0, MAX_HISTORY));
