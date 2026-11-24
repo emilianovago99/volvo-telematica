@@ -1,4 +1,4 @@
-import { ContactShadows, Html, OrbitControls, RoundedBox, useTexture } from "@react-three/drei";
+import { ContactShadows, Html, Line, OrbitControls, RoundedBox, useTexture } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import {
   createContext,
@@ -7,13 +7,14 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   type MutableRefObject,
   type ReactNode,
 } from "react";
-import { CanvasTexture, Shape, SRGBColorSpace, Vector3 } from "three";
+import { CanvasTexture, Shape, SRGBColorSpace, Vector3, type Mesh, type MeshBasicMaterial, type MeshStandardMaterial } from "three";
 import logoUrl from "../assets/gatos-negros.jpg";
 import { LIBREAS, MODELOS, type Librea, type Modelo } from "../lib/flota";
-import { THRESHOLDS, estadoSensor, estadoZona, formatValor, tieneSensor, type Estado } from "../lib/sensors";
+import { THRESHOLDS, estadoSensor, estadoZona, formatValor, sensorMeta, tieneSensor, type Estado, type SensorKey } from "../lib/sensors";
 import type { Sensores } from "../types/telemetry";
 
 /**
@@ -23,10 +24,12 @@ import type { Sensores } from "../types/telemetry";
  *  - Los colores, franjas, escudo y rotulación salen de la LIBREA de su empresa (lib/flota.ts).
  *  - Vista interior: se retiran techo y costado derecho para ver asientos, cabina del sanitario (puerta y
  *    nivel), ductos de A/C y luminarias, que reaccionan a los sensores instalados.
+ *  - Vista instalación: el Arduino UNO Q, cada sensor en su punto de montaje y el cableado; con cada lectura
+ *    real un pulso viaja del sensor al Arduino y de ahí, por la antena, al servidor.
  * Ejes: +x = frente, +y = arriba, +z = costado derecho (puertas). Unidades en metros.
  */
 
-export type TwinView = "exterior" | "interior";
+export type TwinView = "exterior" | "interior" | "instalacion";
 /** Controles imperativos de la cámara, para los botones fuera del lienzo. */
 export interface TwinApi {
   zoom: (factor: number) => void; // < 1 acerca, > 1 aleja
@@ -134,6 +137,8 @@ function camaras(g: Geo): Record<TwinView, { pos: Vector3; look: Vector3 }> {
   return {
     exterior: { pos: new Vector3(d, 5.2 + (g.dd ? 1.2 : 0), d), look: new Vector3(0, g.Y.top / 2, 0) },
     interior: { pos: new Vector3(3, 10.5 + (g.dd ? 1.8 : 0), 9 + (g.halfL - 6)), look: new Vector3(-0.3, g.dd ? 2.4 : 1.1, 0) },
+    // Desde el frente derecho y arriba: se ven el gabinete del Arduino, la charola de cables y los sensores.
+    instalacion: { pos: new Vector3(g.halfL * 0.72, 7.2 + (g.dd ? 1.5 : 0), 6.4), look: new Vector3(0.4, g.dd ? 2.6 : 1.7, -0.4) },
   };
 }
 
@@ -572,7 +577,7 @@ function AsientoConPasajero({ x, z, y, clave, ocup }: { x: number; z: number; y:
   return (
     <>
       <Seat x={x} z={z} y={y} />
-      {azar(clave) < ocup && <Pasajero x={x} z={z} y={y} clave={clave} />}
+      {ocup > 0 && azar(clave) < ocup && <Pasajero x={x} z={z} y={y} clave={clave} />}
     </>
   );
 }
@@ -646,7 +651,8 @@ function Interior({
   const conSanitario =
     tieneSensor(sensores, "wc_nivel_pct") || tieneSensor(sensores, "wc_puerta_abierta") || tieneSensor(sensores, "wc_agua_pct");
   const conExtintor = tieneSensor(sensores, "extintor_presion_ok");
-  const ocup = ocupacion(sensores);
+  // En "instalación" se retiran los pasajeros para que se vea el equipo.
+  const ocup = view === "instalacion" ? 0 : ocupacion(sensores);
   const ceil = g.ceiling;
   const lightXs = [-L / 4, 0, L / 4];
   return (
@@ -696,7 +702,7 @@ function Interior({
 
       {/* Puesto de conducción (el chofer siempre va en su lugar) */}
       <Seat x={g.driverX} z={-0.62} y={Y.floor} driver />
-      <Pasajero x={g.driverX} z={-0.62} y={Y.floor} clave="chofer" />
+      {view !== "instalacion" && <Pasajero x={g.driverX} z={-0.62} y={Y.floor} clave="chofer" />}
       <B p={[halfL - 0.38, Y.floor + 0.5, -0.55]} s={[0.45, 0.5, 1.1]} color={l.trim} />
       <mesh position={[halfL - 0.67, Y.floor + 0.88, -0.62]} rotation={[0, Math.PI / 2, 0.45]}>
         <torusGeometry args={[0.2, 0.025, 10, 28]} />
@@ -746,7 +752,7 @@ function Interior({
       {[-0.45, 0.45].map((z) => (
         <B key={z} p={[0, ceil - 0.05, z]} s={[L - 2.4, 0.04, 0.1]} color="#fff6df" emissive="#ffe9b0" glow={light} />
       ))}
-      {view === "interior" &&
+      {view !== "exterior" &&
         lightXs.map((x) => <pointLight key={x} position={[x, ceil - 0.5, 0]} intensity={light * 2} distance={5} color="#ffe9b0" />)}
     </group>
   );
@@ -760,6 +766,353 @@ function EmergencyHatch({ abierta }: { abierta: boolean }) {
     <group position={[-2.3, g.Y.top + 0.15, 0.45]} rotation={[0, 0, abierta ? 0.6 : 0]}>
       <B p={[-0.45, 0.03, 0]} s={[0.9, 0.06, 0.8]} color="#d8dde2" />
       <B p={[-0.45, 0.065, 0]} s={[0.92, 0.012, 0.82]} color={stateColor(estado)} emissive={stateColor(estado)} glow={0.4} />
+    </group>
+  );
+}
+
+// ---------------------------------------------------------------- Instalación: Arduino UNO Q, sensores y cableado
+/**
+ * Dónde y con qué hardware se monta cada sensor del catálogo (edge-device/README.md; los marcados como
+ * sugeridos aún no están en el prototipo). Todo es no intrusivo: nada se conecta al CAN ni al OBD.
+ */
+interface PuntoSensor {
+  id: string;
+  keys: SensorKey[];
+  nombre: string;
+  hw: string;
+  montaje: string;
+  p: V3;
+}
+
+function puntosSensores(g: Geo): PuntoSensor[] {
+  const ceil = g.ceiling;
+  const fl = g.Y.floor;
+  const { x0, x1 } = g.cabin;
+  const zA = -0.15; // pared de la cabina del sanitario hacia el pasillo
+  return [
+    { id: "ac", keys: ["ac_temp_c"], nombre: "Temperatura del A/C", hw: "DS18B20 (sonda digital)",
+      montaje: "Sonda adherida a la rejilla del difusor", p: [0, ceil - 0.3, -0.84] },
+    { id: "wc_nivel", keys: ["wc_nivel_pct"], nombre: "Nivel del sanitario", hw: "JSN-SR04T (ultrasónico)",
+      montaje: "Sobre la tapa del tanque, sin perforar", p: [x0 + 0.4, fl + 1.62, zA + 0.06] },
+    { id: "wc_puerta", keys: ["wc_puerta_abierta"], nombre: "Puerta del sanitario", hw: "Reed switch + imán",
+      montaje: "Adhesivo en el marco y la puerta", p: [x1, fl + 1.05, zA + 0.08] },
+    { id: "wc_agua", keys: ["wc_agua_pct"], nombre: "Agua del lavabo", hw: "XKC-Y25 (capacitivo, sugerido)",
+      montaje: "Por fuera del depósito, sin contacto con el agua", p: [x0 + 0.95, fl + 0.55, -1.05] },
+    { id: "luz", keys: ["luz_interior_lux"], nombre: "Iluminación interior", hw: "BH1750 (I²C)",
+      montaje: "Junto al plafón", p: [Math.min(2.8, g.halfL - 2.2), ceil - 0.12, 0.45] },
+    { id: "cabina", keys: ["cabina_temp_c", "cabina_humedad_pct", "cabina_co2_ppm"], nombre: "Ambiente de cabina",
+      hw: "SCD41 (CO₂, temperatura, humedad; sugerido)", montaje: "Techo, al centro del pasillo", p: [-g.halfL * 0.25, ceil - 0.12, 0] },
+    { id: "extintor", keys: ["extintor_presion_ok"], nombre: "Presión del extintor", hw: "Interruptor de presión (sugerido)",
+      montaje: "En el manómetro del extintor", p: [g.driverX - 0.25, fl + 0.72, -1.0] },
+    { id: "salida", keys: ["salida_emergencia_abierta"], nombre: "Salida de emergencia", hw: "Reed switch (sugerido)",
+      montaje: "Marco de la escotilla del techo", p: [-2.75, ceil - 0.05, 0.45] },
+  ];
+}
+
+/** Gabinete técnico detrás del conductor (en el DD, bajo la losa del piso superior). */
+function posArduino(g: Geo): V3 {
+  return [g.halfL - 1.95, (g.dd ? g.Y.deck : g.ceiling) - 0.38, -0.98];
+}
+
+/** Ruta del cable: del Arduino sube a la charola del techo (costado izquierdo), corre a lo largo y baja al sensor. */
+function rutaCable(g: Geo, a: V3, s: V3): V3[] {
+  const bandeja = (g.dd ? g.Y.deck : g.ceiling) - 0.1;
+  const zB = -1.19; // pegada a la pared izquierda, por fuera del ducto de A/C (z −1.13 a −0.83)
+  return [s, [s[0], bandeja, s[2]], [s[0], bandeja, zB], [a[0], bandeja, zB], [a[0], a[1] + 0.05, a[2]]];
+}
+
+/** Punto a una fracción f (0–1) de la longitud de una polilínea. */
+function enRuta(puntos: V3[], f: number, out: Vector3): Vector3 {
+  const seg: number[] = [];
+  let total = 0;
+  for (let i = 1; i < puntos.length; i++) {
+    const d = Math.hypot(puntos[i][0] - puntos[i - 1][0], puntos[i][1] - puntos[i - 1][1], puntos[i][2] - puntos[i - 1][2]);
+    seg.push(d);
+    total += d;
+  }
+  let resto = Math.min(1, Math.max(0, f)) * total;
+  for (let i = 0; i < seg.length; i++) {
+    if (resto <= seg[i] || i === seg.length - 1) {
+      const k = seg[i] ? Math.min(1, resto / seg[i]) : 0;
+      const [p, q] = [puntos[i], puntos[i + 1]];
+      return out.set(p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k, p[2] + (q[2] - p[2]) * k);
+    }
+    resto -= seg[i];
+  }
+  return out.set(...puntos[puntos.length - 1]);
+}
+
+type EstadoInst = Estado | "sin_datos_recientes" | "no_instalado";
+const colorInst = (e: EstadoInst) =>
+  e === "no_instalado" ? "#c3c9d0" : e === "sin_datos_recientes" ? C.idle : stateColor(e);
+
+const PULSO_CABLE_S = 0.9; // sensor → Arduino
+const PULSO_NUBE_S = 0.9; // Arduino → antena → nube
+
+/**
+ * Pulsos de datos: con cada lectura nueva (cambia `seq`), un punto de luz recorre cada cable desde su sensor
+ * hasta el Arduino; después sale por la antena hacia la nube (MQTTS + firma HMAC).
+ */
+function Pulsos({ rutas, arduino, antena, seq }: { rutas: V3[][]; arduino: V3; antena: V3; seq?: number }) {
+  const inicio = useRef<number | null>(null);
+  const puntos = useRef<(Mesh | null)[]>([]);
+  const nube = useRef<Mesh>(null);
+  const anillo = useRef<Mesh>(null);
+  const clock = useThree((s) => s.clock);
+  const tmp = useMemo(() => new Vector3(), []);
+  const subida = useMemo<V3[]>(() => [arduino, [antena[0], antena[1] - 0.1, antena[2]], [antena[0], antena[1] + 3.2, antena[2]]], [arduino, antena]);
+
+  useEffect(() => {
+    if (seq != null) inicio.current = clock.getElapsedTime();
+  }, [seq, clock]);
+
+  useFrame(() => {
+    const t0 = inicio.current;
+    const t = t0 == null ? Infinity : clock.getElapsedTime() - t0;
+    rutas.forEach((r, i) => {
+      const m = puntos.current[i];
+      if (!m) return;
+      m.visible = t < PULSO_CABLE_S;
+      if (m.visible) enRuta(r, t / PULSO_CABLE_S, m.position);
+    });
+    const n = nube.current;
+    const a = anillo.current;
+    const fase = (t - PULSO_CABLE_S) / PULSO_NUBE_S;
+    if (n) {
+      n.visible = fase >= 0 && fase < 1;
+      if (n.visible) enRuta(subida, fase, n.position);
+    }
+    if (a) {
+      // Anillo que se expande sobre la antena al transmitir.
+      a.visible = fase >= 0.25 && fase < 1.2;
+      if (a.visible) {
+        const k = (fase - 0.25) / 0.95;
+        a.scale.setScalar(0.2 + k * 2.2);
+        (a.material as MeshBasicMaterial).opacity = 0.55 * (1 - k);
+        tmp.set(antena[0], antena[1] + 0.2, antena[2]);
+        a.position.copy(tmp);
+      }
+    }
+  });
+
+  return (
+    <>
+      {rutas.map((_, i) => (
+        <mesh key={i} ref={(m) => (puntos.current[i] = m)} visible={false}>
+          <sphereGeometry args={[0.055, 14, 10]} />
+          <meshBasicMaterial color="#7fe8ff" toneMapped={false} />
+        </mesh>
+      ))}
+      <mesh ref={nube} visible={false}>
+        <sphereGeometry args={[0.08, 16, 12]} />
+        <meshBasicMaterial color="#7fe8ff" toneMapped={false} />
+      </mesh>
+      <mesh ref={anillo} visible={false} rotation={[-Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.35, 0.012, 8, 48]} />
+        <meshBasicMaterial color="#7fe8ff" transparent toneMapped={false} />
+      </mesh>
+    </>
+  );
+}
+
+/** Placa Arduino UNO Q en su gabinete, con LED de actividad que destella con cada lectura. */
+function Arduino({ p, seq, activo }: { p: V3; seq?: number; activo: boolean }) {
+  const led = useRef<MeshStandardMaterial>(null);
+  const clock = useThree((s) => s.clock);
+  const ultima = useRef(-10);
+  useEffect(() => {
+    if (seq != null) ultima.current = clock.getElapsedTime();
+  }, [seq, clock]);
+  useFrame(() => {
+    if (!led.current) return;
+    const dt = clock.getElapsedTime() - ultima.current;
+    // Latido tenue si está en línea; destello al enviar.
+    const latido = activo ? 0.35 + 0.25 * Math.sin(clock.getElapsedTime() * 3) : 0.05;
+    led.current.emissiveIntensity = dt < 0.25 ? 3 : latido;
+  });
+  return (
+    <group position={p}>
+      {/* Gabinete con tapa translúcida */}
+      <B p={[0, 0, 0]} s={[0.46, 0.04, 0.34]} color="#2a2f36" />
+      <B p={[0, 0.09, 0]} s={[0.46, 0.14, 0.34]} color="#9fb3c0" opacity={0.25} rough={0.1} />
+      {/* Placa (UNO Q: azul petróleo), procesador, pines y puertos */}
+      <B p={[0, 0.035, 0]} s={[0.34, 0.012, 0.24]} color="#0b6b7d" rough={0.5} />
+      <B p={[0.02, 0.05, 0.02]} s={[0.08, 0.02, 0.08]} color="#16181b" />
+      <B p={[-0.13, 0.048, 0]} s={[0.04, 0.025, 0.12]} color="#c0c6cc" metal={0.6} />
+      {[-0.08, 0.08].map((x) => (
+        <B key={x} p={[x, 0.05, -0.105]} s={[0.12, 0.02, 0.012]} color="#16181b" />
+      ))}
+      <mesh position={[0.13, 0.05, 0.09]}>
+        <sphereGeometry args={[0.014, 10, 8]} />
+        <meshStandardMaterial ref={led} color="#1aff8c" emissive="#1aff8c" emissiveIntensity={0.4} toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
+/** Antena 4G/LTE en el techo, sobre el gabinete. */
+function Antena({ p }: { p: V3 }) {
+  return (
+    <group position={p}>
+      <B p={[0, 0.02, 0]} s={[0.16, 0.04, 0.16]} color="#2a2f36" />
+      <mesh position={[0, 0.2, 0]}>
+        <cylinderGeometry args={[0.012, 0.02, 0.32, 10]} />
+        <meshStandardMaterial color="#16181b" />
+      </mesh>
+    </group>
+  );
+}
+
+function ChipInst({
+  position,
+  estado,
+  titulo,
+  valor,
+  detalle,
+}: {
+  position: V3;
+  estado: EstadoInst;
+  titulo: string;
+  valor?: string;
+  detalle?: ReactNode;
+}) {
+  return (
+    <Html position={position} center zIndexRange={[25, 0]} style={{ pointerEvents: "none" }}>
+      <div
+        className={`whitespace-nowrap rounded-lg border border-line bg-surface/95 px-2 py-1 text-[11px] font-medium text-ink shadow-sm ${
+          estado === "no_instalado" ? "opacity-80" : ""
+        }`}
+      >
+        <span className="flex items-center gap-1.5">
+          <span
+            className={`size-2 rounded-full ${estado === "sin_datos_recientes" ? "animate-pulse" : ""}`}
+            style={{ background: colorInst(estado) }}
+          />
+          {titulo}
+          {valor && <span className="tabular text-muted">· {valor}</span>}
+        </span>
+        {detalle && <span className="mt-0.5 block font-normal text-muted">{detalle}</span>}
+      </div>
+    </Html>
+  );
+}
+
+function valorPunto(pt: PuntoSensor, s?: Sensores): string | undefined {
+  if (!s) return undefined;
+  const partes = pt.keys
+    .filter((k) => tieneSensor(s, k))
+    .map((k) => {
+      const m = sensorMeta(k);
+      return `${formatValor(k, s)}${m.unit ? ` ${m.unit}` : ""}`;
+    });
+  return partes.length ? partes.join(" · ") : undefined;
+}
+
+/** Vista "Instalación": Arduino UNO Q, sensores en su punto de montaje, cableado y pulsos de datos. */
+function Instalacion({
+  sensores,
+  lectura,
+  stale,
+  reducedMotion,
+  etiquetas,
+}: {
+  sensores?: Sensores;
+  lectura?: { seq: number; recibida: string };
+  stale: boolean;
+  reducedMotion: boolean;
+  /** "completas" (pantalla completa): una etiqueta por sensor. "compactas": solo al pasar el cursor. */
+  etiquetas: "completas" | "compactas";
+}) {
+  const completas = etiquetas === "completas";
+  const g = useGeo();
+  const [hover, setHover] = useState<string>();
+  const puntos = useMemo(() => puntosSensores(g), [g]);
+  const ard = posArduino(g);
+  const antena: V3 = [ard[0], g.Y.top + 0.02, ard[2]];
+  const enLinea = !!lectura && !stale;
+
+  const datos = puntos.map((pt) => {
+    const instalado = pt.keys.some((k) => tieneSensor(sensores, k));
+    const estado: EstadoInst = !instalado
+      ? "no_instalado"
+      : stale
+        ? "sin_datos_recientes"
+        : (estadoZona(pt.keys.map((k) => (sensores ? estadoSensor(k, sensores) : undefined))) ?? "sin_datos_recientes");
+    return { pt, instalado, estado, ruta: rutaCable(g, ard, pt.p) };
+  });
+  const rutas = datos.filter((d) => d.instalado).map((d) => d.ruta);
+  const n = rutas.length;
+
+  return (
+    <group>
+      <Arduino p={ard} seq={lectura?.seq} activo={enLinea} />
+      <Antena p={antena} />
+      {/* Cable del Arduino a la antena (atraviesa el techo) */}
+      <Line points={[[ard[0], ard[1] + 0.06, ard[2]], [antena[0], antena[1], antena[2]]]} color="#2a2f36" lineWidth={2} />
+
+      {datos.map(({ pt, instalado, estado, ruta }) => (
+        <group key={pt.id}>
+          {instalado && <Line points={ruta} color={colorInst(estado)} lineWidth={2} transparent opacity={0.9} />}
+          <mesh
+            position={pt.p}
+            onPointerOver={(e) => {
+              e.stopPropagation();
+              setHover(pt.id);
+            }}
+            onPointerOut={() => setHover((h) => (h === pt.id ? undefined : h))}
+          >
+            <boxGeometry args={completas ? [0.16, 0.09, 0.12] : [0.22, 0.13, 0.17]} />
+            <meshStandardMaterial
+              color={colorInst(estado)}
+              emissive={colorInst(estado)}
+              emissiveIntensity={instalado ? 0.55 : 0}
+              transparent={!instalado}
+              opacity={instalado ? 1 : 0.35}
+              toneMapped={!instalado}
+            />
+          </mesh>
+          {((completas && instalado) || hover === pt.id) && (
+            <ChipInst
+              position={[pt.p[0], pt.p[1] + 0.32, pt.p[2]]}
+              estado={estado}
+              titulo={pt.nombre}
+              valor={instalado ? valorPunto(pt, sensores) : "no instalado"}
+              detalle={
+                hover === pt.id ? (
+                  <>
+                    {pt.hw}
+                    <br />
+                    {pt.montaje}
+                    {estado === "sin_datos_recientes" && (
+                      <>
+                        <br />
+                        <span className="text-warn">Sin lecturas recientes</span>
+                      </>
+                    )}
+                  </>
+                ) : undefined
+              }
+            />
+          )}
+        </group>
+      ))}
+
+      <ChipInst
+        position={[ard[0], ard[1] + 0.55, ard[2] + 0.1]}
+        estado={enLinea ? "normal" : "sin_datos_recientes"}
+        titulo="Arduino UNO Q"
+        valor={completas ? (lectura ? `lectura #${lectura.seq}` : "sin lecturas") : `${n} sensores`}
+        detalle={completas ? `${n} ${n === 1 ? "sensor activo" : "sensores activos"} · firma HMAC + mTLS` : undefined}
+      />
+      {completas && (
+        <ChipInst
+          position={[antena[0], antena[1] + 0.75, antena[2]]}
+          estado={enLinea ? "normal" : "sin_datos_recientes"}
+          titulo="4G → servidor"
+          valor="MQTTS 8883"
+        />
+      )}
+      {!reducedMotion && <Pulsos rutas={rutas} arduino={ard} antena={antena} seq={lectura?.seq} />}
     </group>
   );
 }
@@ -850,14 +1203,23 @@ function Escena({
   sensores,
   estados,
   view,
+  lectura,
+  stale,
+  reducedMotion,
+  etiquetas,
 }: {
   sensores?: Sensores;
   estados: { ac?: Estado; wc?: Estado; luz?: Estado };
   view: TwinView;
+  lectura?: { seq: number; recibida: string };
+  stale: boolean;
+  reducedMotion: boolean;
+  etiquetas: "completas" | "compactas";
 }) {
   const g = useGeo();
   const l = useLibrea();
-  const interior = view === "interior";
+  const interior = view !== "exterior"; // interior e instalación: sin techo ni costado derecho
+  const instalacion = view === "instalacion";
   const abierta = sensores?.wc_puerta_abierta ?? false;
   const { top } = g.Y;
   const wcX = (g.cabin.x0 + g.cabin.x1) / 2;
@@ -878,14 +1240,17 @@ function Escena({
       )}
       <Wordmarks />
       <Interior sensores={sensores} estados={estados} view={view} />
+      {instalacion && (
+        <Instalacion sensores={sensores} lectura={lectura} stale={stale} reducedMotion={reducedMotion} etiquetas={etiquetas} />
+      )}
 
-      {/* Una etiqueta por zona, solo si la unidad tiene ese sensor instalado */}
-      {sensores?.ac_temp_c != null && (
+      {/* Una etiqueta por zona, solo si la unidad tiene ese sensor instalado (en "instalación" las da cada sensor) */}
+      {!instalacion && sensores?.ac_temp_c != null && (
         <Tag position={interior ? [0, top + 0.4, -0.98] : [0.6, top + 1.0, 0]} estado={estados.ac}>
           A/C {sensores.ac_temp_c.toFixed(1)} °C
         </Tag>
       )}
-      {sensores && (sensores.wc_nivel_pct != null || sensores.wc_puerta_abierta != null || sensores.wc_agua_pct != null) && (
+      {!instalacion && sensores && (sensores.wc_nivel_pct != null || sensores.wc_puerta_abierta != null || sensores.wc_agua_pct != null) && (
         <Tag position={interior ? [wcX, g.Y.floor + 2.25, -0.6] : [wcX, top + 0.6, -0.6]} estado={estados.wc}>
           Sanitario
           {sensores.wc_nivel_pct != null && ` ${Math.round(sensores.wc_nivel_pct)} %`}
@@ -893,7 +1258,7 @@ function Escena({
           {sensores.wc_agua_pct != null && ` · agua ${Math.round(sensores.wc_agua_pct)} %`}
         </Tag>
       )}
-      {sensores && (sensores.cabina_temp_c != null || sensores.cabina_humedad_pct != null || sensores.cabina_co2_ppm != null) && (
+      {!instalacion && sensores && (sensores.cabina_temp_c != null || sensores.cabina_humedad_pct != null || sensores.cabina_co2_ppm != null) && (
         <Tag
           position={interior ? [-1.5, cabinaY, 0.2] : [-1.5, top + 0.6, 0]}
           estado={estadoZona([
@@ -908,7 +1273,7 @@ function Escena({
           {sensores.cabina_co2_ppm != null && ` · ${formatValor("cabina_co2_ppm", sensores)} ppm`}
         </Tag>
       )}
-      {sensores?.extintor_presion_ok != null && (
+      {!instalacion && sensores?.extintor_presion_ok != null && (
         <Tag
           position={interior ? [g.driverX - 0.25, 1.9, -1.0] : [g.driverX, 2.4, -1.7]}
           estado={estadoSensor("extintor_presion_ok", sensores)}
@@ -916,12 +1281,12 @@ function Escena({
           Extintor · {formatValor("extintor_presion_ok", sensores).toLowerCase()}
         </Tag>
       )}
-      {sensores?.salida_emergencia_abierta != null && (
+      {!instalacion && sensores?.salida_emergencia_abierta != null && (
         <Tag position={[-2.75, interior ? top + 0.3 : top + 0.95, 0.45]} estado={estadoSensor("salida_emergencia_abierta", sensores)}>
           Salida emergencia · {formatValor("salida_emergencia_abierta", sensores).toLowerCase()}
         </Tag>
       )}
-      {sensores?.luz_interior_lux != null && (
+      {!instalacion && sensores?.luz_interior_lux != null && (
         <Tag position={interior ? [2.8, top + 0.4, 0.45] : [g.halfL - 2.4, top + 0.6, 0]} estado={estados.luz}>
           Luz {Math.round(sensores.luz_interior_lux)} lx
         </Tag>
@@ -944,6 +1309,8 @@ export function BusTwin3D({
   wheelZoom = false,
   apiRef,
   className = "h-80 w-full",
+  lectura,
+  stale = false,
 }: {
   sensores?: Sensores;
   estados: { ac?: Estado; wc?: Estado; luz?: Estado };
@@ -956,9 +1323,13 @@ export function BusTwin3D({
   wheelZoom?: boolean;
   apiRef?: MutableRefObject<TwinApi | null>;
   className?: string;
+  /** Última lectura recibida: cada `seq` nuevo dispara los pulsos de la vista "instalación". */
+  lectura?: { seq: number; recibida: string };
+  /** Sin lecturas recientes. */
+  stale?: boolean;
 }) {
   const geo = useMemo(() => makeGeo(modelo), [modelo]);
-  const interior = view === "interior";
+  const interior = view !== "exterior";
   const abierta = sensores?.wc_puerta_abierta ?? false;
   // WebGL no es legible por lectores de pantalla: el contenedor describe el mismo estado en texto.
   const descripcion =
@@ -967,7 +1338,12 @@ export function BusTwin3D({
     (tieneSensor(sensores, "wc_puerta_abierta") || tieneSensor(sensores, "wc_nivel_pct")
       ? `Sanitario: ${stateText(estados.wc)}, puerta ${abierta ? "abierta" : "cerrada"}. `
       : "") +
-    `Iluminación interior: ${stateText(estados.luz)}.`;
+    `Iluminación interior: ${stateText(estados.luz)}.` +
+    (view === "instalacion"
+      ? ` Instalación: Arduino UNO Q con ${
+          sensores ? Object.keys(sensores).length : 0
+        } sensores activos${stale ? ", sin lecturas recientes" : ""}.`
+      : "");
 
   return (
     <div className={className} role="img" aria-label={descripcion}>
@@ -978,7 +1354,15 @@ export function BusTwin3D({
 
         <GeoCtx.Provider value={geo}>
           <LibreaCtx.Provider value={librea}>
-            <Escena sensores={sensores} estados={estados} view={view} />
+            <Escena
+              sensores={sensores}
+              estados={estados}
+              view={view}
+              lectura={lectura}
+              stale={stale}
+              reducedMotion={reducedMotion}
+              etiquetas={wheelZoom ? "completas" : "compactas"}
+            />
             <CameraRig view={view} reducedMotion={reducedMotion} apiRef={apiRef} />
           </LibreaCtx.Provider>
         </GeoCtx.Provider>

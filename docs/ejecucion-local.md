@@ -127,7 +127,7 @@ oficial sigue siendo el de `backend-api/config/assignments.json`. Con ☆ cada u
 sí es personal). El color aparece en la bitácora, el ranking, la matriz, las notificaciones y en *Alertas en el
 tiempo → Agrupar por empresa*.
 
-**Permisos de vista** (clic en tu nombre, arriba a la derecha → *Permisos de vista*). En **Por rol**, el técnico decide,
+**Permisos** (clic en tu nombre, arriba a la derecha → *Permisos*). En **Por rol**, el técnico decide,
 por empresa, qué paneles ve el responsable y el chofer y si pueden exportar CSV; el responsable decide qué ve el chofer
 de su empresa. En **Por cuenta**, se pueden restringir permisos de una cuenta asignada sin superar lo que permite su rol,
 o restablecerla para que herede de nuevo los permisos del rol. El técnico administra responsables y choferes; el
@@ -218,14 +218,8 @@ demo levantada, aplica las migraciones y reconstruye:
 
 ```bash
 cd ~/Documents/volvo
-docker compose exec -T database psql -v ON_ERROR_STOP=1 -U volvo_admin -d volvo_telemetry \
-  < database/migrations/001_flota_demo.sql     # da de alta VOLVO-9800-02/03 y guarda el modelo de cada unidad
-docker compose exec -T database psql -v ON_ERROR_STOP=1 -U volvo_admin -d volvo_telemetry \
-  < database/migrations/002_sensores_catalogo.sql  # columnas del catálogo completo de sensores (idempotente)
-docker compose exec -T database psql -v ON_ERROR_STOP=1 -U volvo_admin -d volvo_telemetry \
-  < database/init/04_configuracion_dashboard.sql   # empresas compartidas y permisos de vista (idempotente)
-docker compose exec -T database psql -v ON_ERROR_STOP=1 -U volvo_admin -d volvo_telemetry \
-  < database/init/05_auditoria.sql                 # bitácora de auditoría (idempotente)
+git pull
+make migrar                                      # aplica el SQL nuevo (idempotente: se puede repetir)
 docker compose up -d --build backend-api frontend-dashboard
 ```
 

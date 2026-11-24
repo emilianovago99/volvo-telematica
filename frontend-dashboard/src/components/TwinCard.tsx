@@ -9,6 +9,7 @@ import { IconCollapse, IconExpand, IconMinus, IconPlus, IconReset } from "./icon
 const VIEWS: { id: TwinView; label: string }[] = [
   { id: "exterior", label: "Exterior" },
   { id: "interior", label: "Interior" },
+  { id: "instalacion", label: "Instalación" },
 ];
 
 /**
@@ -21,12 +22,17 @@ export function TwinCard({
   estados,
   modelo,
   librea,
+  lectura,
+  stale = false,
 }: {
   busId?: string;
   sensores?: Sensores;
   estados: { ac?: Estado; wc?: Estado; luz?: Estado };
   modelo: Modelo;
   librea: Librea;
+  /** Última lectura (seq y hora de recepción): anima el envío de datos en la vista "Instalación". */
+  lectura?: { seq: number; recibida: string };
+  stale?: boolean;
 }) {
   const [view, setView] = useState<TwinView>("exterior");
   const [rotate, setRotate] = useState(true);
@@ -86,7 +92,11 @@ export function TwinCard({
           </h2>
           <p className="text-xs font-medium text-ink/80">{describirModelo(modelo)}</p>
           <p className="text-xs text-muted">
-            {view === "interior"
+            {view === "instalacion"
+              ? expanded
+                ? "Arduino UNO Q, sensores en su punto de montaje y cableado. Pasa el cursor por un sensor para ver su ficha"
+                : "Arduino UNO Q y sus sensores. Pasa el cursor por un sensor o abre en pantalla completa para ver todo"
+              : view === "interior"
               ? modelo.pisos === 2
                 ? "Techo y costado retirados: se ve el piso superior y, por el costado, el inferior"
                 : "Techo y costado retirados para ver el interior"
@@ -136,6 +146,8 @@ export function TwinCard({
         wheelZoom={expanded}
         apiRef={api}
         className={expanded ? "h-full w-full" : "h-[380px] w-full sm:h-[460px]"}
+        lectura={lectura}
+        stale={stale}
       />
 
       {/* Zoom y restablecer: siempre disponibles con botones (teclado y táctil). */}
@@ -155,6 +167,7 @@ export function TwinCard({
         <Legend color="bg-ok" label="Normal" />
         <Legend color="bg-[#c2560f]" label="Atención" />
         <Legend color="bg-[#aab1ba]" label="Sin datos / no instalado" />
+        {view === "instalacion" && <Legend color="bg-[#7fe8ff]" label="Pulso = lectura firmada enviada" />}
       </ul>
     </section>
   );

@@ -1,4 +1,4 @@
-.PHONY: help secrets perms clean-secrets up down logs ps config test test-backend test-edge lint
+.PHONY: help secrets perms clean-secrets up down logs ps config migrar test test-backend test-edge lint
 
 help:            ## Muestra esta ayuda
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -14,6 +14,13 @@ clean-secrets:   ## (sudo) Borra TODOS los secretos generados (luego: make secre
 	@[ "$$(id -u)" -eq 0 ] || { echo "Ejecutar con sudo"; exit 1; }
 	rm -rf secrets/pki secrets/mqtt-broker secrets/database secrets/backend-api secrets/frontend-dashboard secrets/devices
 	@echo "Secretos borrados. Si cambian las contraseñas de BD, borra también el volumen: docker compose down -v"
+
+migrar:          ## Aplica el SQL idempotente (init/04+ y migrations/) a una BD que ya existe
+	@for f in database/init/0[4-9]*.sql database/migrations/*.sql; do \
+	  echo "[migrar] $$f"; \
+	  docker compose exec -T database psql -q -v ON_ERROR_STOP=1 -U volvo_admin -d volvo_telemetry < $$f \
+	    2>&1 | grep -v "already exists, skipping" || true; \
+	done
 
 config:          ## Valida docker-compose.yml
 	docker compose config -q

@@ -304,6 +304,8 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
                   estados={estados}
                   modelo={modeloDe(busId, modelos[busId])}
                   librea={libreaDe(empresaDe(busId)?.id)}
+                  lectura={latest ? { seq: latest.seq, recibida: latest.received_at } : undefined}
+                  stale={stale}
                 />
               </div>
 
