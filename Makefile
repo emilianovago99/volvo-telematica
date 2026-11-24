@@ -1,4 +1,4 @@
-.PHONY: help secrets perms up down logs ps config test test-backend test-edge lint clean-secrets
+.PHONY: help secrets perms clean-secrets up down logs ps config test test-backend test-edge lint
 
 help:            ## Muestra esta ayuda
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -10,10 +10,15 @@ secrets:         ## Genera PKI de desarrollo, contraseñas y claves HMAC en ./se
 perms:           ## (sudo) Asigna dueños/permisos de ./secrets por servicio
 	./scripts/apply-secret-perms.sh
 
+clean-secrets:   ## (sudo) Borra TODOS los secretos generados (luego: make secrets && sudo make perms)
+	@[ "$$(id -u)" -eq 0 ] || { echo "Ejecutar con sudo"; exit 1; }
+	rm -rf secrets/pki secrets/mqtt-broker secrets/database secrets/backend-api secrets/frontend-dashboard secrets/devices
+	@echo "Secretos borrados. Si cambian las contraseñas de BD, borra también el volumen: docker compose down -v"
+
 config:          ## Valida docker-compose.yml
 	docker compose config -q
 
-up:              ## Construye y levanta los 4 servicios
+up:              ## Construye y levanta los servicios de la demo
 	docker compose up -d --build
 
 down:            ## Detiene los servicios (conserva volúmenes)

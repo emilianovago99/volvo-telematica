@@ -87,6 +87,9 @@ Mensajes JSON con sobre común `{ "type": ..., "data": ... }`:
 ```
 
 `signature` y `nonce` **no** se reenvían al navegador.
+En la demo actual, `/ws/live` exige sesión y solo transmite telemetría y alertas de las unidades asignadas.
+Los eventos `security_event` se mantienen en el contrato, pero no se entregan a ningún usuario hasta definir
+su autorización y sanitización.
 
 ## 6. Versionado
 

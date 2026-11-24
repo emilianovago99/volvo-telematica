@@ -7,6 +7,9 @@ central con dashboard en tiempo real.
 > **Principio rector:** cero interferencia con el bus CAN. Los sensores son propios y no hay conexión
 > física ni lógica con los sistemas del vehículo.
 
+> Acceso web: demo local con Keycloak, tres roles y asignaciones por unidad. No es una identidad corporativa
+> certificada ni está lista para producción; consulta [limitaciones](docs/limitaciones.md).
+
 ```
 Sensores ─► Arduino UNO Q (Debian) ══MQTTS 8883 · mTLS · HMAC══► Mosquitto ─► FastAPI ─► PostgreSQL
                                                                                   │
@@ -16,13 +19,14 @@ Sensores ─► Arduino UNO Q (Debian) ══MQTTS 8883 · mTLS · HMAC══►
 ## Estructura
 
 ```
-├── docker-compose.yml        # 4 servicios aislados, 4 redes segmentadas (SELinux :Z)
+├── docker-compose.yml        # Servicios segmentados, incluidos backend y Keycloak de demo
 ├── mqtt-broker/config/       # mosquitto.conf (TLS, mTLS, sin anónimos) + ACL por bus_id
 ├── database/init/            # 01_schema.sql, 02_roles.sql, 03_set_passwords.sh
 ├── backend-api/              # FastAPI + aiomqtt + asyncpg + WebSockets
 │   └── app/security/         # firma HMAC, anti-replay, pipeline de validación, auditoría
 ├── frontend-dashboard/       # React + Vite + Tailwind + three.js (R3F), servido por nginx
 ├── edge-device/              # Publicador para Arduino UNO Q (Debian) + unit systemd endurecido
+├── identity/                 # Grupos y usuarios de demostración para Keycloak
 ├── shared/contracts/         # Contrato de telemetría (JSON Schema, spec de firma, vectores de prueba)
 ├── scripts/                  # Generación de PKI, secretos y permisos
 ├── docs/                     # Entregables: arquitectura, amenazas, controles, limitaciones, validación
@@ -39,7 +43,7 @@ sudo firewall-cmd --permanent --add-port=443/tcp --add-port=8883/tcp && sudo fir
 make up
 ```
 
-Simular un autobús sin hardware: ver `edge-device/README.md`.
+Guía completa (Docker, simulador de autobús, dashboard y pruebas de ataque): **[docs/ejecucion-local.md](docs/ejecucion-local.md)**.
 
 ## Documentación (entregables del reto)
 
