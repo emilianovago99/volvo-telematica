@@ -56,6 +56,7 @@ Guía completa (Docker, simulador de autobús, dashboard y pruebas de ataque): *
 | Plan de validación | [docs/plan-validacion.md](docs/plan-validacion.md) |
 | Contrato de datos | [shared/contracts/README.md](shared/contracts/README.md) |
 | Backlog inicial | [docs/backlog-inicial.md](docs/backlog-inicial.md) |
+| Design system (UI) | [docs/design-system.md](docs/design-system.md) |
 
 Para contribuir, lee [CONTRIBUTING.md](CONTRIBUTING.md) y [SECURITY.md](SECURITY.md).
 

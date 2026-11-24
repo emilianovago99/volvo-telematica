@@ -1,0 +1,124 @@
+import { useState } from "react";
+import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { formatHora, formatHoraCorta } from "../lib/format";
+import { SENSORS, type SensorKey } from "../lib/sensors";
+import type { TelemetryEvent } from "../types/telemetry";
+
+// Valores literales (espejo de index.css): los atributos SVG de Recharts no siempre resuelven var().
+const C = { line: "#e3e6ea", subtle: "#5f6774", accent: "#0b6b7d", warn: "#8a5700" };
+const AXIS = { fontSize: 12, fill: C.subtle };
+
+export function TrendChart({ history }: { history: TelemetryEvent[] }) {
+  const [key, setKey] = useState<SensorKey>("ac_temp_c");
+  const meta = SENSORS.find((s) => s.key === key)!;
+  const esPuerta = key === "wc_puerta_abierta";
+
+  const data = history.map((t) => ({
+    t: Date.parse(t.timestamp),
+    v: esPuerta ? (t.sensores.wc_puerta_abierta ? 1 : 0) : (t.sensores[key] as number),
+  }));
+
+  // Alternativa textual de la gráfica (y lectura rápida para todos): actual, mínimo y máximo.
+  const valores = data.map((d) => d.v);
+  const fmt = (v: number) => (esPuerta ? (v ? "Abierta" : "Cerrada") : `${v.toFixed(1)} ${meta.unit}`);
+  const resumen =
+    valores.length > 0
+      ? esPuerta
+        ? [{ k: "Actual", v: fmt(valores.at(-1)!) }, { k: "Aperturas", v: String(contarAperturas(valores)) }]
+        : [
+            { k: "Actual", v: fmt(valores.at(-1)!) },
+            { k: "Mínimo", v: fmt(Math.min(...valores)) },
+            { k: "Máximo", v: fmt(Math.max(...valores)) },
+          ]
+      : [];
+
+  return (
+    <div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label="Variable a graficar" className="inline-flex flex-wrap gap-1 rounded-md bg-canvas p-1">
+          {SENSORS.map((s) => (
+            <button
+              key={s.key}
+              aria-pressed={s.key === key}
+              onClick={() => setKey(s.key)}
+              className={`min-h-8 rounded px-3 text-sm font-medium transition-colors duration-200 ${
+                s.key === key ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
+              }`}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+
+        {resumen.length > 0 && (
+          <dl className="flex gap-5 text-sm">
+            {resumen.map((r) => (
+              <div key={r.k}>
+                <dt className="text-xs text-muted">{r.k}</dt>
+                <dd className="tabular font-medium">{r.v}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
+
+      {data.length < 2 ? (
+        <p className="grid h-64 place-items-center text-sm text-muted">Esperando datos de esta unidad…</p>
+      ) : (
+        <div className="h-64" aria-hidden>
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
+              <CartesianGrid stroke={C.line} vertical={false} />
+              <XAxis
+                dataKey="t"
+                type="number"
+                domain={["dataMin", "dataMax"]}
+                tickFormatter={formatHoraCorta}
+                tick={AXIS}
+                axisLine={false}
+                tickLine={false}
+                minTickGap={48}
+              />
+              <YAxis
+                tick={AXIS}
+                axisLine={false}
+                tickLine={false}
+                width={48}
+                domain={esPuerta ? [0, 1] : ["auto", "auto"]}
+                ticks={esPuerta ? [0, 1] : undefined}
+                tickFormatter={esPuerta ? (v: number) => (v ? "Abierta" : "Cerrada") : undefined}
+              />
+              {meta.limites.map((l) => (
+                <ReferenceLine key={l} y={l} stroke={C.warn} strokeDasharray="4 4" strokeOpacity={0.7} />
+              ))}
+              <Tooltip
+                labelFormatter={(t: number) => formatHora(new Date(t).toISOString())}
+                formatter={(v) => [fmt(Number(v)), meta.label]}
+                contentStyle={{
+                  border: `1px solid ${C.line}`,
+                  borderRadius: 6,
+                  fontSize: 12,
+                  boxShadow: "0 2px 8px rgb(0 0 0 / 0.06)",
+                }}
+              />
+              <Line
+                type={esPuerta ? "stepAfter" : "monotone"}
+                dataKey="v"
+                stroke={C.accent}
+                strokeWidth={2}
+                dot={false}
+                isAnimationActive={false}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function contarAperturas(v: number[]): number {
+  let n = 0;
+  for (let i = 1; i < v.length; i++) if (v[i] === 1 && v[i - 1] === 0) n++;
+  return n;
+}

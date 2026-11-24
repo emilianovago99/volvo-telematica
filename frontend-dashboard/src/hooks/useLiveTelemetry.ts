@@ -21,6 +21,7 @@ export function useLiveTelemetry() {
   const [telemetry, setTelemetry] = useState<TelemetryEvent[]>([]);
   const [alerts, setAlerts] = useState<AlertEvent[]>([]);
   const [securityEvents, setSecurityEvents] = useState<SecurityEvent[]>([]);
+  const [accepted, setAccepted] = useState(0); // total de la sesión (el historial está acotado a MAX_HISTORY)
   const retry = useRef(0);
 
   useEffect(() => {
@@ -38,7 +39,10 @@ export function useLiveTelemetry() {
       ws.onmessage = (ev) => {
         const msg = parseEnvelope(ev.data);
         if (!msg) return;
-        if (msg.type === "telemetry") setTelemetry((p) => [...p, msg.data].slice(-MAX_HISTORY));
+        if (msg.type === "telemetry") {
+          setTelemetry((p) => [...p, msg.data].slice(-MAX_HISTORY));
+          setAccepted((n) => n + 1);
+        }
         if (msg.type === "alert") setAlerts((p) => [msg.data, ...p].slice(0, MAX_HISTORY));
         if (msg.type === "security_event") setSecurityEvents((p) => [msg.data, ...p].slice(0, MAX_HISTORY));
       };
@@ -58,5 +62,5 @@ export function useLiveTelemetry() {
     };
   }, []);
 
-  return { state, telemetry, alerts, securityEvents, latest: telemetry.at(-1) };
+  return { state, telemetry, alerts, securityEvents, accepted, latest: telemetry.at(-1) };
 }

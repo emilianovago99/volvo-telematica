@@ -90,7 +90,7 @@ locales se perderán. Tras editar el archivo del realm, recrea Keycloak con
 los usuarios. Los cambios en grupos se reflejan en nuevas sesiones. No se ofrece interfaz de administración
 en esta demo.
 
-Deberías ver `WebSocket: en_linea` y el panel **Tiempo real** actualizándose para una unidad autorizada.
+Deberías ver **En línea** en la barra superior y la tarjeta del vehículo actualizándose para una unidad autorizada.
 La sesión local dura como máximo 15 minutos. Cerrar sesión elimina la sesión de la aplicación; no cierra la
 sesión SSO de Keycloak, pero el siguiente acceso vuelve a pedir credenciales.
 

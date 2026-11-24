@@ -1,1 +1,74 @@
 @import "tailwindcss";
+
+/*
+ * Design system — ver docs/design-system.md.
+ * Estilo: Minimalism & Swiss, modo claro, tarjetas redondeadas. Identidad y paleta propias.
+ * Todo color de texto cumple WCAG AA (≥ 4.5:1) sobre surface, canvas y chrome.
+ */
+@theme {
+  /* Fuente del sistema: el CSP de nginx (default-src 'self') bloquea fuentes externas. */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  /* Superficies */
+  --color-canvas: #f4f5f7;   /* fondo de página */
+  --color-chrome: #e9eaec;   /* fondos de controles */
+  --color-surface: #ffffff;  /* tarjetas */
+  --color-line: #e3e6ea;     /* bordes y divisores (decorativo) */
+
+  /* Texto — contraste mínimo sobre chrome (el fondo más oscuro) */
+  --color-ink: #1b1d21;      /* principal          14.0:1 */
+  --color-muted: #4b5361;    /* secundario          6.4:1 */
+  --color-subtle: #5f6774;   /* terciario / ejes    4.7:1 */
+
+  /* Acento único: petróleo (acciones, foco, datos). Tono 189°, distinto del verde de estado. */
+  --color-accent: #0b6b7d;   /*                     5.1:1 */
+  --color-accent-soft: #e3f1f4;
+
+  /* Estados — siempre acompañados de ícono o texto, nunca solo color */
+  --color-ok: #1a6b40;       /*                     5.4:1 */
+  --color-ok-soft: #e7f4ec;
+  --color-warn: #8a5700;     /*                     5.1:1 */
+  --color-warn-soft: #fbf1df;
+  --color-bad: #b42318;      /*                     5.5:1 */
+  --color-bad-soft: #fbeae8;
+}
+
+html {
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Foco visible en todo control interactivo (teclado), sin anillo al hacer clic con ratón. */
+:where(a, button, input, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* Tailwind v4 deja cursor: default en botones. */
+:where(button, summary, select, [role="button"]):not(:disabled) {
+  cursor: pointer;
+}
+
+/* Respetar "reducir movimiento" del sistema operativo. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
