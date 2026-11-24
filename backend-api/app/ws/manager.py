@@ -22,6 +22,7 @@ class ConnectionManager:
     async def connect(
         self, ws: WebSocket, token: str, before_accept: Callable[[], Awaitable[None]] | None = None,
     ) -> bool:
+    async def connect(self, ws: WebSocket, token: str) -> bool:
         async with self._lock:
             if len(self._clients) >= self._max:
                 await ws.close(code=1013)  # try again later
@@ -39,6 +40,7 @@ class ConnectionManager:
     async def broadcast(self, event: LiveEnvelope) -> None:
         # exclude_none: los sensores no instalados no viajan como null (minimización y menos tráfico).
         text = event.model_dump_json(exclude_none=True)
+        text = event.model_dump_json()
         for ws, token in list(self._clients.items()):
             session = self._auth.session(token)
             if not session:
@@ -57,6 +59,8 @@ class ConnectionManager:
                 if not any(e.id == event.data.id for e in session.principal.empresas):
                     continue
             elif event.data.bus_id not in session.principal.buses:
+            # Security events may contain attacker-controlled identifiers and details.
+            if event.type == "security_event" or event.data.bus_id not in session.principal.buses:
                 continue
             try:
                 await ws.send_text(text)

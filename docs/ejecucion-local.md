@@ -5,6 +5,9 @@ Levanta los servicios en tu máquina y simula un autobús sin hardware.
 > Estado actual: los datos fluyen **bus → broker → backend → PostgreSQL → dashboard en vivo**. Las lecturas,
 > las alertas de carrocería y los mensajes rechazados (bitácora de ciberseguridad) se guardan en la BD; el
 > anti-replay se siembra desde la BD al arrancar, así que un reinicio del backend no reabre la puerta a replays.
+> Estado actual del esqueleto: los datos fluyen **bus → broker → backend → dashboard en vivo** y los ataques
+> se registran en el backend. La persistencia en PostgreSQL, las alertas y las gráficas aún son `TODO`
+> (ver issues del milestone M1/M2).
 
 ## 0. Requisitos (una sola vez)
 
@@ -138,6 +141,14 @@ lecturas de sensores siempre son visibles. Valores por defecto y catálogo:
 Histórico, Estadísticas ni Conectividad.
 
 Deberías ver **En línea** en la barra superior y la tarjeta del vehículo actualizándose para una unidad autorizada.
+Los grupos y usuarios de demostración están en `identity/realm-demo.json` y las asignaciones por identificador
+de usuario en `backend-api/config/assignments.json`. Reinicia el backend tras cambiar asignaciones: las sesiones
+locales se perderán. Tras editar el archivo del realm, recrea Keycloak con
+`docker compose up -d --force-recreate keycloak`; esto borra el estado del Keycloak de demo y vuelve a importar
+los usuarios. Los cambios en grupos se reflejan en nuevas sesiones. No se ofrece interfaz de administración
+en esta demo.
+
+Deberías ver `WebSocket: en_linea` y el panel **Tiempo real** actualizándose para una unidad autorizada.
 La sesión local dura como máximo 15 minutos. Cerrar sesión elimina la sesión de la aplicación; no cierra la
 sesión SSO de Keycloak, pero el siguiente acceso vuelve a pedir credenciales.
 
@@ -249,6 +260,7 @@ API (requiere sesión; mismo alcance por rol que `/ws/live`):
 | `GET /api/security-events?horas=` | Bitácora de ciberseguridad y conteos (solo técnico) |
 
 ## 8. Apagar
+## 7. Apagar
 
 ```bash
 make down                    # conserva datos

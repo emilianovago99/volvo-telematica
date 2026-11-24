@@ -13,6 +13,7 @@
    archivo local, respectivamente; la baja en Keycloak no revoca sesiones existentes inmediatamente.
    No usar en producción ni exponer el dashboard fuera de localhost.
 6. **Estado anti-replay en memoria**: tras reinicio del backend se siembra el último `seq` por unidad desde la BD (los nonces no: la ventana de 30 s y `UNIQUE(bus_id, seq)` cubren ese hueco). Escalar a
+6. **Estado anti-replay en memoria**: tras reinicio del backend debe sembrarse desde la BD (pendiente). Escalar a
    varias réplicas requiere estado compartido (p.ej. Redis o la propia BD).
 7. **Dependencia del reloj del dispositivo**: sin NTP/GNSS la ventana de 30 s rechaza mensajes legítimos.
 8. **Sin store-and-forward** en el edge: sin cobertura se pierden lecturas.
