@@ -11,6 +11,7 @@ declare -A OWNER=(
   [database]=70             # postgres:16-alpine
   [backend-api]=10001       # Dockerfile del backend
   [frontend-dashboard]=101  # nginx-unprivileged
+  [keycloak]=1000           # imagen oficial Keycloak
 )
 for svc in "${!OWNER[@]}"; do
   uid="${OWNER[$svc]}"

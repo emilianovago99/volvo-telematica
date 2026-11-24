@@ -42,5 +42,5 @@
 | T12 | E | Movimiento lateral entre contenedores | 4 redes; 3 `internal` punto a punto | ✅ |
 | T13 | E/T | Pivote hacia el bus CAN del vehículo | **No existe conexión física** al CAN/OBD; sensores propios | ✅ por diseño |
 | T14 | S | Robo físico del UNO Q (A3) | Credenciales únicas por bus → revocación individual (CRL) y rotación de clave HMAC | Pendiente (CRL) |
-| T15 | S | Acceso no autorizado al dashboard (A4) | Autenticación de operadores + RBAC | **Pendiente** |
+| T15 | S | Acceso no autorizado al dashboard (A4) | OIDC de demostración + roles y asignaciones por unidad en API/WebSocket | **Solo demo; producción pendiente** |
 | T16 | T | Actualización maliciosa del firmware/software edge | Paquetes firmados y verificados antes de instalar | **Pendiente** |

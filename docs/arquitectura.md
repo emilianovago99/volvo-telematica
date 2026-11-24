@@ -1,5 +1,9 @@
 # Arquitectura
 
+> Actualización de la demo de acceso: Keycloak local se conecta a nginx y al backend en `red_api_interna`.
+> El backend valida OIDC, asigna un rol por grupo y filtra `/ws/live` por unidades autorizadas. Es una configuración de
+> demostración, sin MFA ni federación empresarial; no apta para producción.
+
 ## Diagrama general
 
 ```mermaid
@@ -23,9 +27,12 @@ flowchart LR
       WEB["frontend-dashboard<br/>nginx + React SPA"]
     end
     API["backend-api<br/>FastAPI · aiomqtt · asyncpg"]
+    ID["Keycloak<br/>identidad de demo"]
     DB[("database<br/>PostgreSQL 16")]
     BRK -- "red_mqtt_interna<br/>(internal)" --> API
     WEB -- "red_api_interna<br/>(internal) /api /ws" --> API
+    WEB -- "red_api_interna<br/>/identity" --> ID
+    API -- "OIDC: token y claves" --> ID
     API -- "red_db_privada<br/>(internal)" --> DB
   end
 
@@ -40,12 +47,13 @@ flowchart LR
 | `database` | postgres:16-alpine | 70 | — | db_privada |
 | `backend-api` | python:3.12-slim (propia) | 10001 | — | mqtt_interna, api_interna, db_privada |
 | `frontend-dashboard` | nginx-unprivileged:1.27 (propia) | 101 | **443** → 8443 | dmz_publica, api_interna |
+| `keycloak` | Keycloak 26 (modo desarrollo) | 1000 | — | api_interna |
 
 | Red | `internal` | Miembros | Propósito |
 |---|---|---|---|
 | `red_dmz_publica` | no | broker, frontend | Única red con publicación de puertos/egreso |
 | `red_mqtt_interna` | sí | broker, backend | Suscripción del backend (mTLS) |
-| `red_api_interna` | sí | frontend, backend | Reverse proxy `/api/` y `/ws/` |
+| `red_api_interna` | sí | frontend, backend, keycloak | Reverse proxy `/api/`, `/ws/` y `/identity/` |
 | `red_db_privada` | sí | backend, database | SQL con roles de menor privilegio |
 
 El **backend no tiene salida a internet** (solo redes `internal`) y la **BD solo es alcanzable por el backend**.

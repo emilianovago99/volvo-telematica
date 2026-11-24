@@ -3,7 +3,7 @@
 #   - Todo bind mount lleva la etiqueta :Z (privada por contenedor) => cada servicio tiene su propio
 #     directorio en ./secrets/<servicio>/ ; nunca compartir el mismo archivo entre contenedores.
 #   - Los volúmenes con nombre (pgdata, mosquitto-data) los etiqueta Docker automáticamente.
-# Solo se publican 2 puertos en el host: 8883 (MQTTS) y 443 (HTTPS).
+# La demo publica MQTT y HTTPS; Keycloak solo es accesible mediante nginx.
 
 name: volvo-telematica
 
@@ -87,6 +87,7 @@ services:
       TZ: ${TZ:-UTC}
     volumes:
       - ./secrets/backend-api:/run/secrets/app:ro,Z
+      - ./backend-api/config:/srv/config:ro,Z
     tmpfs:
       - /tmp
     expose:
@@ -99,6 +100,8 @@ services:
       database:
         condition: service_healthy
       mqtt-broker:
+        condition: service_started
+      keycloak:
         condition: service_started
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).status == 200 else 1)"]
@@ -117,7 +120,7 @@ services:
       context: ./frontend-dashboard
     image: volvo-telematica/frontend-dashboard:dev
     ports:
-      - "${WEB_PUBLIC_BIND:-0.0.0.0}:443:8443"   # nginx sin privilegios escucha en 8443
+      - "127.0.0.1:443:8443"   # demo local, no publicar en internet
     volumes:
       - ./secrets/frontend-dashboard:/etc/nginx/certs:ro,Z
     tmpfs:
@@ -132,14 +135,34 @@ services:
       resources:
         limits: { cpus: "0.50", memory: 128M }
 
-# Segmentación: cada red interna es un enlace punto a punto entre exactamente dos servicios.
+  # ---------------------------------------------------------------- 5. Identidad de demostración (no producción)
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0.7
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - 'export DEMO_USER_PASSWORD="$$(cat /run/secrets/keycloak/demo_password)"; exec /opt/keycloak/bin/kc.sh start-dev --import-realm'
+    environment:
+      KC_HOSTNAME: https://localhost/identity
+      KC_HTTP_RELATIVE_PATH: /identity
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - ./identity/realm-demo.json:/opt/keycloak/data/import/realm-demo.json:ro,Z
+      - ./secrets/keycloak:/run/secrets/keycloak:ro,Z
+    networks:
+      - red_api_interna
+    deploy:
+      resources:
+        limits: { cpus: "1.00", memory: 1024M }
+
+# Segmentación: el servicio de identidad también pertenece a la red interna de la API.
 networks:
   red_dmz_publica:               # única red con salida/publicación de puertos: broker + frontend
     driver: bridge
   red_mqtt_interna:              # broker <-> backend
     driver: bridge
     internal: true
-  red_api_interna:               # frontend (nginx) <-> backend
+  red_api_interna:               # frontend (nginx) <-> backend + Keycloak
     driver: bridge
     internal: true
   red_db_privada:                # backend <-> database
