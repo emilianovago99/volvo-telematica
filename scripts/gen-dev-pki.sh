@@ -11,6 +11,15 @@ BUS_IDS="${BUS_IDS:-VOLVO-9800-01}"
 FORCE="${FORCE:-0}"
 umask 077
 
+# Si `sudo make perms` ya se aplicó, los directorios pertenecen a los contenedores: no tocarlos.
+for d in mqtt-broker database backend-api frontend-dashboard; do
+  if [ -e "$S/$d" ] && [ ! -w "$S/$d" ]; then
+    echo "[secrets] Ya generados y con permisos aplicados (secrets/$d no es escribible). Nada que hacer."
+    echo "          Para regenerarlos: sudo make clean-secrets && make secrets && sudo make perms"
+    exit 0
+  fi
+done
+
 mkdir -p "$S"/{pki,mqtt-broker,backend-api,frontend-dashboard,database,devices}
 cd "$S/pki"
 
