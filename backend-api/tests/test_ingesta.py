@@ -171,6 +171,9 @@ def test_lectura_normal_sin_alertas(vector):
 
 @pytest.fixture
 def client(monkeypatch, auth_app):
+    async def audit_insert(target, event):
+        pass
+
     async def list_buses(db, ids):
         return [{"bus_id": "VOLVO-9800-01", "modelo": "9800-4x2", "activo": True, "ultima": None}]
 
@@ -195,7 +198,8 @@ def client(monkeypatch, auth_app):
     monkeypatch.setattr(repository, "recent_alerts", alerts)
     monkeypatch.setattr(repository, "recent_security_events", events)
     monkeypatch.setattr(repository, "security_stats", stats)
-    app.state.db = object()
+    monkeypatch.setattr("app.api.audit_middleware.insert_audit", audit_insert)
+    app.state.db = SimpleNamespace(writer=object())
     yield TestClient(app, base_url="https://localhost")
     app.state.db = None
 

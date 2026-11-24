@@ -51,6 +51,20 @@ def por_defecto(rol: str) -> Permisos:
     return Permisos(widgets, exportar)
 
 
+async def por_empresa(db, empresa_id: str, rol: str) -> Permisos:
+    """Permisos vigentes del rol en una empresa, limitados al catálogo otorgable."""
+    from app.db import repository
+
+    permitidos = set(OTORGABLES[rol])
+    for fila in await repository.permisos_vista(db, [empresa_id]):
+        if fila["rol"] == rol:
+            return Permisos(
+                frozenset(w for w in fila["widgets"] if w in permitidos),
+                bool(fila["exportar"]),
+            )
+    return por_defecto(rol)
+
+
 def empresa_del_usuario(p: Principal) -> str | None:
     """Responsable y chofer pertenecen a una sola empresa."""
     return p.empresas[0].id if p.role != "tecnico" and p.empresas else None
@@ -81,8 +95,15 @@ async def efectivos(db, principal: Principal) -> Permisos:
         return por_defecto(principal.role)
     from app.db import repository  # import diferido: evita ciclo con app.db
 
-    for r in await repository.permisos_vista(db, [empresa]):
-        if r["rol"] == principal.role:
-            permitidos = set(OTORGABLES[principal.role])
-            return Permisos(frozenset(w for w in r["widgets"] if w in permitidos), bool(r["exportar"]))
-    return por_defecto(principal.role)
+    base = await por_empresa(db, empresa, principal.role)
+    cuenta = await repository.permisos_cuenta(db, principal.subject)
+    if (
+        cuenta and cuenta["empresa_id"] == empresa and cuenta["rol"] == principal.role
+        and cuenta["widgets"] is not None
+    ):
+        permitidos = set(OTORGABLES[principal.role])
+        return Permisos(
+            frozenset(w for w in (cuenta["widgets"] or ()) if w in permitidos and w in base.widgets),
+            bool(cuenta["exportar"]) and base.exportar,
+        )
+    return base

@@ -2,6 +2,7 @@
 
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -28,21 +29,33 @@ class FakeWS:
 @pytest.fixture
 def store(monkeypatch):
     """BD en memoria para permisos y perfiles de empresa."""
-    data = {"permisos": {}, "perfiles": {}, "historial": []}
+    data = {"permisos": {}, "cuentas": {}, "perfiles": {}, "historial": []}
 
     async def permisos_vista(db, ids):
         return [{"empresa_id": e, "rol": r, **v} for (e, r), v in data["permisos"].items() if e in ids]
 
-    async def guardar_permisos_vista(db, empresa_id, rol, widgets, exportar, usuario, sujeto):
+    async def guardar_permisos_vista(db, empresa_id, rol, widgets, exportar, usuario, sujeto, auditoria):
         v = {"widgets": widgets, "exportar": exportar, "actualizado_en": None, "actualizado_por": usuario}
         data["permisos"][(empresa_id, rol)] = v
         data["historial"].append((empresa_id, rol, usuario))
         return {"empresa_id": empresa_id, "rol": rol, **v}
 
+    async def permisos_cuenta(db, sujeto):
+        return data["cuentas"].get(sujeto)
+
+    async def guardar_permisos_cuenta(db, sujeto, empresa_id, rol, widgets, exportar, usuario, editor, auditoria):
+        v = {
+            "sujeto": sujeto, "empresa_id": empresa_id, "rol": rol, "widgets": widgets,
+            "exportar": exportar, "actualizado_en": None, "actualizado_por": usuario,
+        }
+        data["cuentas"][sujeto] = v
+        data["historial"].append((sujeto, empresa_id, rol, usuario))
+        return v
+
     async def empresas_perfil(db, ids):
         return [{"id": i, **p} for i, p in data["perfiles"].items() if i in ids]
 
-    async def actualizar_empresa_perfil(db, empresa_id, cambios, usuario, sujeto):
+    async def actualizar_empresa_perfil(db, empresa_id, cambios, usuario, sujeto, auditoria):
         p = {"nombre": None, "abrev": None, "color": None, **data["perfiles"].get(empresa_id, {}), **cambios}
         p.update(actualizado_en=None, actualizado_por=usuario)
         data["perfiles"][empresa_id] = p
@@ -54,6 +67,8 @@ def store(monkeypatch):
     for name, fn in [
         ("permisos_vista", permisos_vista),
         ("guardar_permisos_vista", guardar_permisos_vista),
+        ("permisos_cuenta", permisos_cuenta),
+        ("guardar_permisos_cuenta", guardar_permisos_cuenta),
         ("empresas_perfil", empresas_perfil),
         ("actualizar_empresa_perfil", actualizar_empresa_perfil),
         ("telemetry_summary", summary),
@@ -63,7 +78,7 @@ def store(monkeypatch):
 
 
 @pytest.fixture
-def client(tmp_path, store):
+def client(tmp_path, store, monkeypatch):
     path = tmp_path / "assignments.json"
     path.write_text(
         json.dumps(
@@ -72,7 +87,12 @@ def client(tmp_path, store):
                     "tec-laguna": {"nombre": "Tec Laguna", "buses": list(TEC.buses)},
                     "omnibus": {"nombre": "Omnibus", "buses": list(OMNI.buses)},
                 },
-                "usuarios": {},
+                "usuarios": {
+                    "tec": {},
+                    "resp": {"empresa": "tec-laguna"},
+                    "chofer": {"empresa": "tec-laguna", "bus": "VOLVO-9800-01"},
+                    "omni": {"empresa": "omnibus", "bus": "VOLVO-9800-03"},
+                },
             }
         ),
         encoding="utf-8",
@@ -87,7 +107,12 @@ def client(tmp_path, store):
         auth.sessions[token] = Session(Principal(token, token, role, buses, empresas), time.time() + 60)
     app.state.auth = auth
     app.state.ws = FakeWS()
-    app.state.db = object()
+    async def audit_insert(target, event):
+        pass
+
+    monkeypatch.setattr("app.api.audit_middleware.insert_audit", audit_insert)
+    monkeypatch.setattr("app.api.auth.insert_audit", audit_insert)
+    app.state.db = SimpleNamespace(writer=object())
     yield TestClient(app, base_url="https://localhost")
     app.state.db = None
 
@@ -145,6 +170,50 @@ def test_permiso_otorgado_se_aplica_al_usuario(client):
         "widgets": ["historico"],
         "exportar": True,
     }
+
+
+def test_permisos_por_cuenta_heredan_y_pueden_restablecerse(client, store):
+    responsable = as_(client, "resp")
+    cuentas = responsable.get("/api/permisos/cuentas").json()
+    assert [c["cuenta_id"] for c in cuentas] == ["chofer"]
+    assert cuentas[0]["widgets"] == ["alertas", "cobertura"]
+    assert not cuentas[0]["personalizado"]
+
+    response = responsable.put(
+        "/api/permisos/cuentas/chofer/paneles",
+        json={"widgets": ["alertas"], "exportar": False},
+        headers=ORIGIN,
+    )
+    assert response.status_code == 200
+    assert as_(client, "chofer").get("/api/auth/me").json()["permisos"] == {
+        "widgets": ["alertas"], "exportar": False,
+    }
+
+    restored = as_(client, "resp").post("/api/permisos/cuentas/chofer/restablecer", headers=ORIGIN)
+    assert restored.status_code == 200
+    assert restored.json()["personalizado"] is False
+    assert as_(client, "chofer").get("/api/auth/me").json()["permisos"] == {
+        "widgets": ["alertas", "cobertura"], "exportar": False,
+    }
+    assert len(store["historial"]) == 2
+
+
+def test_permisos_por_cuenta_respetan_empresa_y_limites_del_rol(client):
+    body = {"widgets": ["historico"], "exportar": False}
+    assert as_(client, "resp").put(
+        "/api/permisos/cuentas/omni/paneles", json=body, headers=ORIGIN
+    ).status_code == 403
+    assert as_(client, "resp").put(
+        "/api/permisos/cuentas/no-existe/paneles", json=body, headers=ORIGIN
+    ).status_code == 404
+    assert as_(client, "tec").put(
+        "/api/permisos/cuentas/chofer/paneles", json=body, headers=ORIGIN
+    ).status_code == 422
+    assert as_(client, "tec").put(
+        "/api/permisos/cuentas/chofer/paneles", json={"widgets": ["alertas"], "exportar": True}, headers=ORIGIN
+    ).status_code == 422
+    assert as_(client, "tec").get("/api/permisos/cuentas").status_code == 200
+    assert as_(client, "chofer").get("/api/permisos/cuentas").status_code == 403
 
 
 @pytest.mark.parametrize(

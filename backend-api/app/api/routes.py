@@ -6,13 +6,13 @@ con el mismo alcance que /ws/live. Una unidad fuera de alcance responde 404 (no 
 
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.contracts import EmpresaPerfil, EmpresaPerfilCambio, LiveEnvelope
-from app.db import repository
+from app.db import audit, repository
 from app.db.pool import Database
 from app.security import permisos
 from app.security.auth import AuthService, Principal
@@ -131,6 +131,30 @@ async def security_events(
     }
 
 
+@router.get("/auditoria")
+async def auditoria(
+    user: User,
+    db: Db,
+    desde: datetime | None = None,
+    hasta: datetime | None = None,
+    usuario: Annotated[str | None, Query(max_length=128)] = None,
+    accion: Annotated[str | None, Query(max_length=16)] = None,
+    recurso: Annotated[str | None, Query(max_length=128)] = None,
+    resultado: Literal["exito", "fallo"] | None = None,
+    antes_id: Annotated[int | None, Query(ge=1)] = None,
+    limite: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> dict:
+    if user.role != "tecnico":
+        raise HTTPException(status_code=403, detail="Solo para técnicos")
+    desde, hasta = _aware(desde), _aware(hasta)
+    if desde and hasta and desde > hasta:
+        raise HTTPException(status_code=422, detail="Rango inválido")
+    rows = await audit.list_audit(db, desde, hasta, usuario, accion, recurso, resultado, antes_id, limite + 1)
+    hay_mas = len(rows) > limite
+    rows = rows[:limite]
+    return {"eventos": rows, "siguiente": rows[-1]["id"] if hay_mas else None}
+
+
 def _aware(dt: datetime | None) -> datetime | None:
     return dt.replace(tzinfo=UTC) if dt is not None and dt.tzinfo is None else dt
 
@@ -169,7 +193,10 @@ async def editar_empresa(
     if not cambios:
         raise HTTPException(status_code=422, detail="Sin cambios")
 
-    perfil = await repository.actualizar_empresa_perfil(db, empresa_id, cambios, user.username, user.subject)
+    perfil = await repository.actualizar_empresa_perfil(
+        db, empresa_id, cambios, user.username, user.subject, request.state.audit_event,
+    )
+    request.state.audit_saved = True
     logger.info("Empresa %s editada por %s: %s", empresa_id, user.username, sorted(cambios))
     await request.app.state.ws.broadcast(LiveEnvelope(type="empresa", data=EmpresaPerfil(**perfil)))
     return perfil
@@ -220,6 +247,66 @@ async def listar_permisos(request: Request, user: User, db: Db) -> list[dict]:
     return out
 
 
+@router.get("/permisos/cuentas")
+async def listar_permisos_cuentas(request: Request, user: User, db: Db) -> list[dict]:
+    """Cuentas asignadas que el usuario puede administrar, con sus permisos heredados o particulares."""
+    roles = permisos.roles_otorgables(user)
+    if not roles:
+        raise HTTPException(status_code=403, detail="Sin permiso para otorgar permisos")
+    auth: AuthService = request.app.state.auth
+    perfiles = {e.id: e for e in auth.assignments.empresas.values()}
+    bases = {
+        (f["empresa_id"], f["rol"]): f
+        for f in await repository.permisos_vista(db, perfiles)
+    }
+    sesiones = {
+        s.principal.subject: s.principal.username for s in auth.sessions.values()
+    }
+    cuentas = []
+    for sujeto, asignacion in auth.assignments.usuarios.items():
+        empresa_id = asignacion.get("empresa")
+        empresa = perfiles.get(empresa_id or "")
+        if empresa is None:
+            continue
+        rol = "chofer" if "bus" in asignacion else "responsable"
+        if rol not in roles or not permisos.puede_otorgar(user, empresa_id, rol):
+            continue
+        base = permisos.por_defecto(rol)
+        configuracion = bases.get((empresa_id, rol))
+        if configuracion:
+            base = permisos.Permisos(
+                frozenset(w for w in configuracion["widgets"] if w in permisos.OTORGABLES[rol]),
+                bool(configuracion["exportar"]),
+            )
+        individual = await repository.permisos_cuenta(db, sujeto)
+        tiene_excepcion = bool(
+            individual and individual["empresa_id"] == empresa_id and individual["rol"] == rol
+            and individual["widgets"] is not None
+        )
+        vigente = (
+            permisos.Permisos(
+                frozenset(w for w in individual["widgets"] if w in base.widgets),
+                bool(individual["exportar"]) and base.exportar,
+            )
+            if tiene_excepcion else base
+        )
+        cuentas.append({
+            "cuenta_id": sujeto,
+            "nombre": sesiones.get(sujeto, sujeto),
+            "empresa_id": empresa_id,
+            "empresa_nombre": empresa.nombre,
+            "rol": rol,
+            "otorgables": list(permisos.OTORGABLES[rol]),
+            "heredados": base.a_dict(),
+            "widgets": sorted(vigente.widgets),
+            "exportar": vigente.exportar,
+            "personalizado": tiene_excepcion,
+            "actualizado_en": individual["actualizado_en"] if tiene_excepcion else None,
+            "actualizado_por": individual["actualizado_por"] if tiene_excepcion else None,
+        })
+    return cuentas
+
+
 @router.put("/permisos/{empresa_id}/{rol}")
 async def guardar_permisos(
     empresa_id: str, rol: str, cambio: PermisosCambio, request: Request, user: User, db: Db
@@ -237,10 +324,72 @@ async def guardar_permisos(
     pedidos = set(cambio.widgets)
     widgets = [w for w in permisos.OTORGABLES[rol] if w in pedidos]  # orden del catálogo, sin duplicados
     r = await repository.guardar_permisos_vista(
-        db, empresa_id, rol, widgets, cambio.exportar, user.username, user.subject
+        db, empresa_id, rol, widgets, cambio.exportar, user.username, user.subject, request.state.audit_event,
     )
+    request.state.audit_saved = True
     logger.info(
         "Permisos de %s en %s cambiados por %s: %s exportar=%s",
         rol, empresa_id, user.username, widgets, cambio.exportar,
     )
     return r
+
+
+@router.put("/permisos/cuentas/{sujeto}/paneles")
+async def guardar_permisos_cuenta(
+    sujeto: str, cambio: PermisosCambio, request: Request, user: User, db: Db
+) -> dict:
+    auth: AuthService = request.app.state.auth
+    if request.headers.get("origin") != auth.settings.public_origin:
+        raise HTTPException(status_code=403, detail="Origen inválido")
+    asignacion = auth.assignments.usuarios.get(sujeto)
+    if asignacion is None or "empresa" not in asignacion:
+        raise HTTPException(status_code=404, detail="Cuenta no encontrada")
+    empresa_id = asignacion["empresa"]
+    rol = "chofer" if "bus" in asignacion else "responsable"
+    if not permisos.puede_otorgar(user, empresa_id, rol):
+        raise HTTPException(status_code=403, detail="No puedes otorgar permisos a esa cuenta")
+    no_validos = sorted(set(cambio.widgets) - set(permisos.OTORGABLES[rol]))
+    if no_validos:
+        raise HTTPException(status_code=422, detail=f"Paneles no otorgables a {rol}: {', '.join(no_validos)}")
+    pedidos = set(cambio.widgets)
+    base = await permisos.por_empresa(db, empresa_id, rol)
+    if pedidos - base.widgets or (cambio.exportar and not base.exportar):
+        raise HTTPException(status_code=422, detail="Los permisos de la cuenta no pueden exceder los del rol")
+    widgets = [w for w in permisos.OTORGABLES[rol] if w in pedidos]
+    guardados = await repository.guardar_permisos_cuenta(
+        db, sujeto, empresa_id, rol, widgets, cambio.exportar, user.username, user.subject,
+        request.state.audit_event,
+    )
+    request.state.audit_saved = True
+    logger.info("Permisos de la cuenta %s cambiados por %s", sujeto, user.username)
+    return {
+        "cuenta_id": sujeto, "widgets": guardados["widgets"], "exportar": guardados["exportar"],
+        "personalizado": True, "actualizado_en": guardados["actualizado_en"],
+        "actualizado_por": guardados["actualizado_por"],
+    }
+
+
+@router.post("/permisos/cuentas/{sujeto}/restablecer")
+async def restablecer_permisos_cuenta(
+    sujeto: str, request: Request, user: User, db: Db
+) -> dict:
+    auth: AuthService = request.app.state.auth
+    if request.headers.get("origin") != auth.settings.public_origin:
+        raise HTTPException(status_code=403, detail="Origen inválido")
+    asignacion = auth.assignments.usuarios.get(sujeto)
+    if asignacion is None or "empresa" not in asignacion:
+        raise HTTPException(status_code=404, detail="Cuenta no encontrada")
+    empresa_id = asignacion["empresa"]
+    rol = "chofer" if "bus" in asignacion else "responsable"
+    if not permisos.puede_otorgar(user, empresa_id, rol):
+        raise HTTPException(status_code=403, detail="No puedes otorgar permisos a esa cuenta")
+    guardados = await repository.guardar_permisos_cuenta(
+        db, sujeto, empresa_id, rol, None, None, user.username, user.subject, request.state.audit_event,
+    )
+    request.state.audit_saved = True
+    base = await permisos.por_empresa(db, empresa_id, rol)
+    logger.info("Permisos de la cuenta %s restablecidos por %s", sujeto, user.username)
+    return {
+        "cuenta_id": sujeto, **base.a_dict(), "personalizado": False,
+        "actualizado_en": guardados["actualizado_en"], "actualizado_por": guardados["actualizado_por"],
+    }
