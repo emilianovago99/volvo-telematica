@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: backend-api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: backend-api/requirements*.txt }
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: pytest -q
+
+  edge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pytest -r edge-device/requirements.txt
+      - run: cd edge-device && pytest -q tests
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: frontend-dashboard } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - run: npm run build
+
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar docker-compose.yml
+        run: docker compose config -q
+      - name: Verificar que todo bind mount lleve :Z (SELinux)
+        run: |
+          if grep -nE '^\s+- \./[^:]+:[^:]+(:ro)?$' docker-compose.yml; then
+            echo "::error::Bind mount sin etiqueta :Z"; exit 1; fi
+      - name: Verificar que database no publique puertos
+        run: |
+          docker compose config --format json | jq -e '.services.database.ports == null and .services["backend-api"].ports == null'
+      - name: Construir imágenes
+        run: docker compose build
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 detect --source /repo --redact -v

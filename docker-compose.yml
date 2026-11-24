@@ -1,0 +1,151 @@
+# Sistema ciberseguro de detección y transmisión telemática para autobuses — Volvo Group México / HackaTec
+# Host objetivo: Rocky Linux con SELinux en modo enforcing.
+#   - Todo bind mount lleva la etiqueta :Z (privada por contenedor) => cada servicio tiene su propio
+#     directorio en ./secrets/<servicio>/ ; nunca compartir el mismo archivo entre contenedores.
+#   - Los volúmenes con nombre (pgdata, mosquitto-data) los etiqueta Docker automáticamente.
+# Solo se publican 2 puertos en el host: 8883 (MQTTS) y 443 (HTTPS).
+
+name: volvo-telematica
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  # ---------------------------------------------------------------- 1. Broker MQTT (frontera IoT)
+  mqtt-broker:
+    <<: *hardening
+    image: eclipse-mosquitto:2.0
+    user: "1883:1883"            # se ejecuta sin root desde el inicio
+    ports:
+      - "${MQTT_PUBLIC_BIND:-0.0.0.0}:8883:8883"
+    volumes:
+      - ./mqtt-broker/config:/mosquitto/config:ro,Z
+      - ./secrets/mqtt-broker:/mosquitto/secrets:ro,Z
+      - mosquitto-data:/mosquitto/data
+    tmpfs:
+      - /tmp
+    networks:
+      - red_dmz_publica
+      - red_mqtt_interna
+    deploy:
+      resources:
+        limits: { cpus: "0.50", memory: 128M }
+
+  # ---------------------------------------------------------------- 2. Base de datos (aislada)
+  database:
+    <<: *hardening
+    image: postgres:16-alpine
+    user: "70:70"                # uid de 'postgres' en la imagen alpine
+    environment:
+      POSTGRES_DB: volvo_telemetry
+      POSTGRES_USER: volvo_admin
+      POSTGRES_PASSWORD_FILE: /run/secrets/db/postgres_password
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --data-checksums"
+      PGDATA: /var/lib/postgresql/data/pgdata
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./database/init:/docker-entrypoint-initdb.d:ro,Z
+      - ./secrets/database:/run/secrets/db:ro,Z
+      - pgdata:/var/lib/postgresql/data
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
+    networks:
+      - red_db_privada           # SIN ports: inaccesible desde el host y desde internet
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U volvo_admin -d volvo_telemetry"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    deploy:
+      resources:
+        limits: { cpus: "1.00", memory: 512M }
+
+  # ---------------------------------------------------------------- 3. Backend (sin puertos públicos)
+  backend-api:
+    <<: *hardening
+    build:
+      context: ./backend-api
+    image: volvo-telematica/backend-api:dev
+    user: "10001:10001"
+    environment:
+      APP_MQTT_HOST: mqtt-broker
+      APP_MQTT_PORT: "8883"
+      APP_DB_HOST: database
+      APP_DB_NAME: volvo_telemetry
+      APP_MAX_CLOCK_SKEW_S: "30"
+      APP_LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./secrets/backend-api:/run/secrets/app:ro,Z
+    tmpfs:
+      - /tmp
+    expose:
+      - "8000"                   # solo visible dentro de red_api_interna
+    networks:
+      - red_mqtt_interna
+      - red_api_interna
+      - red_db_privada
+    depends_on:
+      database:
+        condition: service_healthy
+      mqtt-broker:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        limits: { cpus: "1.00", memory: 256M }
+
+  # ---------------------------------------------------------------- 4. Dashboard + reverse proxy
+  frontend-dashboard:
+    <<: *hardening
+    build:
+      context: ./frontend-dashboard
+    image: volvo-telematica/frontend-dashboard:dev
+    ports:
+      - "${WEB_PUBLIC_BIND:-0.0.0.0}:443:8443"   # nginx sin privilegios escucha en 8443
+    volumes:
+      - ./secrets/frontend-dashboard:/etc/nginx/certs:ro,Z
+    tmpfs:
+      - /tmp
+    networks:
+      - red_dmz_publica
+      - red_api_interna
+    depends_on:
+      backend-api:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { cpus: "0.50", memory: 128M }
+
+# Segmentación: cada red interna es un enlace punto a punto entre exactamente dos servicios.
+networks:
+  red_dmz_publica:               # única red con salida/publicación de puertos: broker + frontend
+    driver: bridge
+  red_mqtt_interna:              # broker <-> backend
+    driver: bridge
+    internal: true
+  red_api_interna:               # frontend (nginx) <-> backend
+    driver: bridge
+    internal: true
+  red_db_privada:                # backend <-> database
+    driver: bridge
+    internal: true
+
+volumes:
+  pgdata:
+  mosquitto-data:

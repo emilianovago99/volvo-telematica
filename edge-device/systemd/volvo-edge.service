@@ -1,0 +1,40 @@
+# /etc/systemd/system/volvo-edge.service — Arduino UNO Q (Debian)
+[Unit]
+Description=Volvo Telemática — publicador de sensores de carrocería
+After=network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=volvo-edge
+Group=volvo-edge
+Environment=EDGE_BUS_ID=VOLVO-9800-01
+Environment=EDGE_BROKER_HOST=telematica.example.com
+EnvironmentFile=-/etc/volvo-edge/edge.env
+WorkingDirectory=/opt/volvo-edge
+ExecStart=/opt/volvo-edge/.venv/bin/python -m volvo_edge.publisher
+Restart=always
+RestartSec=5
+
+# Endurecimiento (menor privilegio)
+StateDirectory=volvo-edge
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=no
+DeviceAllow=/dev/ttyHS1 rw
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+ReadOnlyPaths=/etc/volvo-edge
+
+[Install]
+WantedBy=multi-user.target

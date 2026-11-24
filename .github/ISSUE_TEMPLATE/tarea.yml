@@ -1,0 +1,24 @@
+name: Tarea / funcionalidad
+description: Trabajo planificado del backlog
+labels: ["tarea"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área
+      options: [edge-device, backend-api, frontend-dashboard, database, infra/seguridad, documentación]
+    validations: { required: true }
+  - type: textarea
+    id: descripcion
+    attributes: { label: Descripción, description: Qué hay que construir y por qué }
+    validations: { required: true }
+  - type: textarea
+    id: aceptacion
+    attributes: { label: Criterios de aceptación, placeholder: "- [ ] ..." }
+    validations: { required: true }
+  - type: dropdown
+    id: criterio
+    attributes:
+      label: Criterio de evaluación Volvo que impacta
+      multiple: true
+      options: [No interferencia con CAN, Ciberseguridad, Prototipo funcional, Dashboard, Documentación, Escalabilidad]

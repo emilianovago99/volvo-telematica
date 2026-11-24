@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Vector de prueba público del contrato HMAC (clave de test, no productiva)"
+paths = ['''shared/contracts/test-vectors/.*\.json''']

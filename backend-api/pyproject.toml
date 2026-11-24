@@ -1,0 +1,20 @@
+[project]
+name = "volvo-backend-api"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "ASYNC"]
+ignore = ["S104"]  # bind 0.0.0.0 dentro del contenedor es intencional
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101"]

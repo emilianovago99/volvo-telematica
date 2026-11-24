@@ -1,0 +1,13 @@
+# Reemplazar los placeholders por usuarios/equipos reales de GitHub y descomentar.
+# El último patrón que coincide gana.
+#
+# *                         <lider-tecnico>
+# /edge-device/             <equipo-edge>
+# /backend-api/             <equipo-backend>
+# /frontend-dashboard/      <equipo-frontend>
+# /database/                <equipo-backend> <equipo-seguridad>
+# /mqtt-broker/             <equipo-seguridad>
+# /docker-compose.yml       <equipo-seguridad>
+# /scripts/                 <equipo-seguridad>
+# /shared/contracts/        <equipo-edge> <equipo-backend> <equipo-frontend>
+# /docs/                    <equipo-documentacion>

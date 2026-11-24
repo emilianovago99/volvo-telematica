@@ -1,0 +1,9 @@
+# ACL Mosquitto — principio de menor privilegio
+# Nota: las reglas 'pattern' aplican a TODOS los usuarios; %u = username = CN del certificado.
+
+# Backend: solo puede LEER la telemetría de todos los buses. No publica nada.
+user backend-api
+topic read volvo/buses/+/telemetry
+
+# Cada autobús solo puede ESCRIBIR en su propio tópico. No puede leer ni suscribirse a nada.
+pattern write volvo/buses/%u/telemetry

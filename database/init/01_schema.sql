@@ -1,0 +1,57 @@
+-- 01_schema.sql — Esquema base de telemetría de carrocería (sin datos personales: minimización)
+\set ON_ERROR_STOP on
+
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+CREATE SCHEMA IF NOT EXISTS telematica AUTHORIZATION CURRENT_USER;
+
+-- Registro de autobuses autorizados (allow-list). La telemetría de un bus no registrado es rechazada por FK.
+CREATE TABLE telematica.buses (
+    bus_id      TEXT PRIMARY KEY CHECK (bus_id ~ '^[A-Z0-9][A-Z0-9-]{2,31}$'),
+    modelo      TEXT NOT NULL,
+    activo      BOOLEAN NOT NULL DEFAULT TRUE,
+    alta_en     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Lecturas de sensores. UNIQUE(bus_id, seq) es la última línea de defensa anti-replay.
+CREATE TABLE telematica.telemetria (
+    id                 BIGSERIAL PRIMARY KEY,
+    bus_id             TEXT NOT NULL REFERENCES telematica.buses (bus_id),
+    seq                BIGINT NOT NULL CHECK (seq > 0),
+    ts_dispositivo     TIMESTAMPTZ NOT NULL,
+    ts_recepcion       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    nonce              TEXT NOT NULL,
+    ac_temp_c          NUMERIC(5,2)  CHECK (ac_temp_c BETWEEN -40 AND 85),
+    wc_nivel_pct       NUMERIC(5,2)  CHECK (wc_nivel_pct BETWEEN 0 AND 100),
+    wc_puerta_abierta  BOOLEAN,
+    luz_interior_lux   NUMERIC(8,1)  CHECK (luz_interior_lux >= 0),
+    CONSTRAINT telemetria_bus_seq_uq UNIQUE (bus_id, seq)
+);
+CREATE INDEX telemetria_bus_ts_idx ON telematica.telemetria (bus_id, ts_recepcion DESC);
+
+-- Alertas operativas. Referencian (bus_id, seq) para no requerir INSERT ... RETURNING (que exigiría SELECT).
+CREATE TABLE telematica.alertas (
+    id          BIGSERIAL PRIMARY KEY,
+    bus_id      TEXT NOT NULL REFERENCES telematica.buses (bus_id),
+    seq         BIGINT NOT NULL,
+    tipo        TEXT NOT NULL,                 -- p.ej. 'ac_temp_alta', 'wc_nivel_bajo'
+    severidad   TEXT NOT NULL CHECK (severidad IN ('info', 'advertencia', 'critica')),
+    mensaje     TEXT NOT NULL,
+    valor       NUMERIC,
+    creada_en   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX alertas_bus_ts_idx ON telematica.alertas (bus_id, creada_en DESC);
+
+-- Bitácora de ciberseguridad: append-only (el writer solo tiene INSERT => no puede alterar/borrar evidencia).
+CREATE TABLE telematica.eventos_seguridad (
+    id           BIGSERIAL PRIMARY KEY,
+    ocurrido_en  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    tipo         TEXT NOT NULL,                -- ver shared/contracts/README.md §Códigos de rechazo
+    severidad    TEXT NOT NULL CHECK (severidad IN ('info', 'advertencia', 'critica')),
+    bus_id       TEXT,                         -- puede ser NULL / no confiable (dato reportado por el atacante)
+    topico       TEXT,
+    detalle      JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX eventos_seguridad_ts_idx ON telematica.eventos_seguridad (ocurrido_en DESC);
+
+-- Semilla: autobús del prototipo
+INSERT INTO telematica.buses (bus_id, modelo) VALUES ('VOLVO-9800-01', 'Volvo 9800');
