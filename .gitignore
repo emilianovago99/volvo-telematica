@@ -30,3 +30,6 @@ edge-device/state/
 !.vscode/extensions.json
 .idea/
 .DS_Store
+
+# --- Servidor: archivos generados (realm con contraseñas por usuario, retos ACME) ---
+deploy/

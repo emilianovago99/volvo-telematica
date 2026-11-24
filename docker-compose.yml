@@ -83,6 +83,9 @@ services:
       APP_DB_HOST: database
       APP_DB_NAME: volvo_telemetry
       APP_MAX_CLOCK_SKEW_S: "30"
+      # Origen público (cookies, CORS del WebSocket, redirect de OIDC): PUBLIC_HOST de .env.
+      APP_PUBLIC_ORIGIN: https://${PUBLIC_HOST:-localhost}
+      APP_OIDC_ISSUER: https://${PUBLIC_HOST:-localhost}/identity/realms/volvo-demo
       APP_LOG_LEVEL: ${LOG_LEVEL:-INFO}
       TZ: ${TZ:-UTC}
     volumes:
@@ -142,7 +145,8 @@ services:
     command:
       - 'export DEMO_USER_PASSWORD="$$(cat /run/secrets/keycloak/demo_password)"; exec /opt/keycloak/bin/kc.sh start-dev --import-realm'
     environment:
-      KC_HOSTNAME: https://localhost/identity
+      KC_HOSTNAME: https://${PUBLIC_HOST:-localhost}/identity
+      PUBLIC_ORIGIN: https://${PUBLIC_HOST:-localhost}   # se sustituye en identity/realm-demo.json
       KC_HTTP_RELATIVE_PATH: /identity
       KC_PROXY_HEADERS: xforwarded
       KC_HEALTH_ENABLED: "true"
