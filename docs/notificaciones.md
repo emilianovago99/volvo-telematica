@@ -77,28 +77,50 @@ Mismo contenido mínimo, mismo anti-spam (10 min por unidad + tipo). Apagado por
 
 ### Activarlo en el servidor (Gmail)
 
-1. En la cuenta de Gmail remitente: activar la verificación en 2 pasos y crear una **contraseña de aplicación**
-   (Cuenta de Google → Seguridad → Contraseñas de aplicaciones). Son 16 letras.
-2. En el servidor:
+Antes: en la cuenta de Gmail remitente (mejor una cuenta del proyecto que una personal), activar la
+verificación en 2 pasos y crear una **contraseña de aplicación** en <https://myaccount.google.com/apppasswords>
+(son 16 letras; Google la muestra una sola vez).
 
-   ```bash
-   cd ~/volvo-telematica
-   sudo install -d -m 0700 secrets/notifier
-   # Pega la contraseña de aplicación (sin espacios) y Ctrl+D. No queda en el historial de la terminal.
-   sudo sh -c 'cat > secrets/notifier/smtp_password'
-   sudo make perms
-   cat >> .env <<'FIN'
-   SMTP_HOST=smtp.gmail.com
-   SMTP_PORT=587
-   SMTP_USER=tu-cuenta@gmail.com
-   SMTP_FROM=tu-cuenta@gmail.com
-   CORREO_ALERTAS=destinatario1@ejemplo.com,destinatario2@ejemplo.com
-   FIN
-   sudo docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d notifier backend-api
-   ```
+Los comandos van **por partes** y sin sangría: copiarlos tal cual en el servidor, uno por paso.
 
-3. Entrar como `tecnico` → campana → **Probar correo de alertas**. Si no llega en un par de minutos, revisar
-   spam y `sudo docker compose logs notifier` (dice "Correo enviado" o el tipo de error, sin datos sensibles).
+**Paso 1 — contraseña.** Pide la contraseña sin mostrarla (se puede pegar con espacios: se quitan) y no queda
+en el historial. Debe terminar diciendo "Contraseña guardada".
+
+```bash
+cd ~/volvo-telematica
+sudo install -d -m 0700 secrets/notifier
+read -rs -p "Contraseña de aplicación de Gmail: " P; echo
+printf '%s' "${P// /}" | sudo tee secrets/notifier/smtp_password >/dev/null; unset P
+sudo make perms
+sudo test -s secrets/notifier/smtp_password && echo "Contraseña guardada" || echo "Archivo vacío: repite el paso"
+```
+
+**Paso 2 — configuración.** Abrir `.env` con `nano .env` y agregar al final, con los datos reales (guardar
+con Ctrl+O, Enter; salir con Ctrl+X):
+
+```
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=cuenta-del-proyecto@gmail.com
+SMTP_FROM=cuenta-del-proyecto@gmail.com
+CORREO_ALERTAS=destinatario@ejemplo.com
+```
+
+`CORREO_ALERTAS` admite varias direcciones separadas por coma. Para revisar que no quedó nada repetido o a
+medias: `grep -nE "SMTP_|CORREO_" .env`.
+
+**Paso 3 — reiniciar y comprobar.** `--wait` espera a que los dos servicios estén listos (unos segundos); sin
+eso, la comprobación puede correr antes de tiempo y dar "Connection refused". El segundo comando debe imprimir
+`{'configurado': True}`; si dice `False`, falta la contraseña o algún `SMTP_*`.
+
+```bash
+sudo docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --wait notifier backend-api
+sudo docker compose -f docker-compose.yml -f docker-compose.prod.yml exec backend-api python -c "import urllib.request,json;print(json.load(urllib.request.urlopen('http://notifier:8080/correo')))"
+```
+
+**Paso 4 — prueba.** Entrar como `tecnico` → campana → **Probar correo de alertas**. Si no llega en un par de
+minutos, revisar spam y `sudo docker compose logs notifier` (dice "Correo enviado" o el tipo de error, sin
+datos sensibles).
 
 Gmail permite ~500 correos al día desde una cuenta personal: suficiente para la demo. Para producción, un
 servicio transaccional (Brevo, Resend, Amazon SES) con dominio propio verificado (SPF/DKIM) llega mejor y no
