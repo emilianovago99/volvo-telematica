@@ -77,6 +77,7 @@ def mock_identity_provider(auth, monkeypatch, groups, subject):
         {**ASSIGNMENTS, "usuarios": {"x": {"empresa": "desconocida"}}},
         {**ASSIGNMENTS, "usuarios": {"x": {"empresa": "norte", "bus": "VOLVO-9800-01"}}},
         {**ASSIGNMENTS, "usuarios": {"x": {"rol": "tecnico"}}},
+        {**ASSIGNMENTS, "usuarios": {"x": {"nombre": "   "}}},
         {
             "empresas": {
                 "a": {"nombre": "A", "buses": ["VOLVO-9800-01"]},

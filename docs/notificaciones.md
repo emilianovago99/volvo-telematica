@@ -74,6 +74,8 @@ Mismo contenido mínimo, mismo anti-spam (10 min por unidad + tipo). Apagado por
 - Los destinatarios (`CORREO_ALERTAS`) y la cuenta (`SMTP_*`) van en el `.env` **del servidor**: son datos
   reales y el repo es público.
 - El técnico puede probarlo: campana → **Probar correo de alertas** (aparece solo si está configurado).
+- Este SMTP es exclusivo del `notifier`; no configura los correos de inicio de sesión/invitación de Keycloak.
+  Para estos últimos, consulta [Acceso por correo e invitaciones](despliegue-oracle.md#acceso-por-correo-e-invitaciones-keycloak).
 
 ### Activarlo en el servidor (Gmail)
 

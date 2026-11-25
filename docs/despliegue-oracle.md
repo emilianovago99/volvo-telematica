@@ -109,6 +109,44 @@ cd ~/volvo-telematica && sudo docker compose -f docker-compose.yml -f docker-com
 
 Cambios de esquema: `init/` solo corre con la BD vacía; aplicar los `.sql` nuevos a mano (ver ejecucion-local.md §7).
 
+## Acceso por correo e invitaciones (Keycloak)
+
+La configuración del realm permite iniciar sesión con correo y requiere verificarlo en una instalación nueva.
+El SMTP de Keycloak es independiente del SMTP del servicio `notifier`, que solo envía alertas críticas.
+
+Para Brevo:
+
+1. Verifica `telematica.predictaitl.me` en Brevo y configura los registros DNS SPF/DKIM que indique el proveedor.
+   Verifica también el remitente que usarás, por ejemplo `cuentas@telematica.predictaitl.me`.
+2. En el `.env` del servidor, configura `KEYCLOAK_SMTP_HOST=smtp-relay.brevo.com`, `KEYCLOAK_SMTP_PORT=587`,
+   `KEYCLOAK_SMTP_USER` con el login SMTP de Brevo y `KEYCLOAK_SMTP_FROM` con el remitente verificado.
+   No reutilices `SMTP_*`: esos parámetros pertenecen al notifier.
+3. Guarda la clave SMTP de Brevo (no la clave de API) en `secrets/keycloak/smtp_password` sin añadirla al repo
+   ni a `.env`, y aplica permisos:
+
+   ```bash
+   cd ~/volvo-telematica
+   read -rs -p "Clave SMTP de Brevo: " P; echo
+   printf '%s' "$P" | sudo tee secrets/keycloak/smtp_password >/dev/null
+   unset P
+   sudo make perms
+   ```
+
+4. En una instalación nueva, la importación inicial toma estos valores del entorno y configura el correo del
+   realm. En un realm que ya existe, el import no sobrescribe la configuración: en la consola de Keycloak abre
+   **Realm settings → Login** y habilita **Login with email** y **Email as username**; luego abre
+   **Realm settings → Email**, configura los mismos datos SMTP y usa **Test connection** para validarlos.
+
+Para dar de alta a una persona, un administrador crea el usuario en Keycloak con su correo real, lo agrega al
+grupo que corresponda y selecciona las acciones requeridas **Verify email**, **Update password** y
+**Configure OTP**. Después envía esas acciones por correo desde el menú de acciones del usuario. La persona
+verifica su dirección, define su contraseña y configura el segundo factor. La autoinscripción permanece
+deshabilitada.
+
+Si el usuario necesita alcance de empresa/unidades en el dashboard, agrega su **ID de usuario de Keycloak** (no
+el correo) a `backend-api/config/assignments.json`; por ejemplo, para un responsable de Omnibus:
+`"<id>": {"empresa": "omnibus"}`. Reinicia `backend-api` para cargar el archivo actualizado.
+
 ## Limitaciones conocidas
 
 - Keycloak corre en modo `start-dev` con H2: suficiente para la demo; para producción real, `kc.sh start` con

@@ -95,6 +95,8 @@ Qué ve cada rol:
 Los grupos y usuarios de demostración están en `identity/realm-demo.json`. Las empresas, sus unidades y el
 alcance por identificador de usuario están en `backend-api/config/assignments.json`: un responsable necesita
 `empresa`, un chofer `empresa` y `bus` (de esa empresa), y un técnico solo tiene que figurar en `usuarios`.
+El campo opcional `nombre` de cada usuario es una etiqueta legible que aparece en **Permisos → Por cuenta**;
+si se omite, se muestra el nombre de usuario de la sesión cuando está disponible y, en su defecto, el ID de Keycloak.
 Una unidad pertenece a una sola empresa. Para revisar la interfaz sin backend: `npm run dev` y abrir
 `/?demo`, `/?demo=responsable` o `/?demo=chofer`. Reinicia el backend tras cambiar asignaciones: las sesiones
 locales se perderán. Tras editar el archivo del realm, recrea Keycloak con

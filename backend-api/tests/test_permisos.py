@@ -92,7 +92,7 @@ def client(tmp_path, store, monkeypatch):
                 "usuarios": {
                     "tec": {},
                     "resp": {"empresa": "tec-laguna"},
-                    "chofer": {"empresa": "tec-laguna", "bus": "VOLVO-9800-01"},
+                    "chofer": {"empresa": "tec-laguna", "bus": "VOLVO-9800-01", "nombre": "Chofer de prueba"},
                     "omni": {"empresa": "omnibus", "bus": "VOLVO-9800-03"},
                 },
             }
@@ -178,6 +178,7 @@ def test_permisos_por_cuenta_heredan_y_pueden_restablecerse(client, store):
     responsable = as_(client, "resp")
     cuentas = responsable.get("/api/permisos/cuentas").json()
     assert [c["cuenta_id"] for c in cuentas] == ["chofer"]
+    assert cuentas[0]["nombre"] == "Chofer de prueba"
     assert cuentas[0]["widgets"] == ["alertas", "cobertura"]
     assert not cuentas[0]["personalizado"]
 

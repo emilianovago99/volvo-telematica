@@ -147,13 +147,22 @@ services:
     image: quay.io/keycloak/keycloak:26.0.7
     entrypoint: ["/bin/sh", "-c"]
     command:
-      - 'export DEMO_USER_PASSWORD="$$(cat /run/secrets/keycloak/demo_password)"; exec /opt/keycloak/bin/kc.sh start-dev --import-realm'
+      - >-
+        export DEMO_USER_PASSWORD="$$(cat /run/secrets/keycloak/demo_password)";
+        if [ -s /run/secrets/keycloak/smtp_password ]; then
+          export KEYCLOAK_SMTP_PASSWORD="$$(cat /run/secrets/keycloak/smtp_password)";
+        fi;
+        exec /opt/keycloak/bin/kc.sh start-dev --import-realm
     environment:
       KC_HOSTNAME: https://${PUBLIC_HOST:-localhost}/identity
       PUBLIC_ORIGIN: https://${PUBLIC_HOST:-localhost}   # se sustituye en identity/realm-demo.json
       KC_HTTP_RELATIVE_PATH: /identity
       KC_PROXY_HEADERS: xforwarded
       KC_HEALTH_ENABLED: "true"
+      KEYCLOAK_SMTP_HOST: ${KEYCLOAK_SMTP_HOST:-}
+      KEYCLOAK_SMTP_PORT: ${KEYCLOAK_SMTP_PORT:-587}
+      KEYCLOAK_SMTP_USER: ${KEYCLOAK_SMTP_USER:-}
+      KEYCLOAK_SMTP_FROM: ${KEYCLOAK_SMTP_FROM:-}
     volumes:
       - ./identity/realm-demo.json:/opt/keycloak/data/import/realm-demo.json:ro,Z
       - ./identity/themes/telematica:/opt/keycloak/themes/telematica:ro,Z

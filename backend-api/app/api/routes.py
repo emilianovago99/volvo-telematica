@@ -301,7 +301,7 @@ async def listar_permisos_cuentas(request: Request, user: User, db: Db) -> list[
         )
         cuentas.append({
             "cuenta_id": sujeto,
-            "nombre": sesiones.get(sujeto, sujeto),
+            "nombre": asignacion.get("nombre") or sesiones.get(sujeto, sujeto),
             "empresa_id": empresa_id,
             "empresa_nombre": empresa.nombre,
             "rol": rol,

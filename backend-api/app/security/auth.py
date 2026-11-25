@@ -75,7 +75,7 @@ class Assignments:
     Formato de ``assignments.json``::
 
         {"empresas": {"<id>": {"nombre": "...", "buses": ["..."]}},
-         "usuarios": {"<subject>": {"empresa": "<id>", "bus": "<bus_id>"}}}
+         "usuarios": {"<subject>": {"empresa": "<id>", "bus": "<bus_id>", "nombre": "..."}}}
 
     El alcance depende del rol con el que inicia sesión:
       - tecnico:     todas las empresas y todas sus unidades (basta con figurar en ``usuarios``).
@@ -132,8 +132,9 @@ def load_assignments(path: Path) -> Assignments:
     for subject, entry in raw_usuarios.items():
         if not (
             isinstance(entry, dict)
-            and set(entry) <= {"empresa", "bus"}
+            and set(entry) <= {"empresa", "bus", "nombre"}
             and all(isinstance(v, str) for v in entry.values())
+            and ("nombre" not in entry or bool(entry["nombre"].strip()))
         ):
             raise ValueError(f"Usuario inválido: {subject}")
         if "empresa" in entry and entry["empresa"] not in empresas:
