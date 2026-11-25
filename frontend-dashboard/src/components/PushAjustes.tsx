@@ -97,8 +97,8 @@ export function PushAjustes({ push }: { push: ReturnType<typeof usePushNotificac
         <div className="mt-3 border-t border-line pt-3">
           <p className="text-sm font-medium text-ink">Reportes por correo</p>
           <p className="mt-0.5 text-xs text-muted">
-            {resumenes.includes("semanal")
-              ? "Resumen diario por empresa y reporte semanal de confiabilidad, con los datos en CSV."
+            {resumenes.includes("confiabilidad")
+              ? "Cada mañana: confiabilidad de la flota, vida útil y ataques bloqueados, con los datos en CSV. Las alertas de sensores no llegan sueltas."
               : "Cada mañana: estado de tus unidades, alertas del día y mantenimiento próximo."}
           </p>
           <div className="mt-1.5 flex flex-wrap gap-x-4">
@@ -108,7 +108,7 @@ export function PushAjustes({ push }: { push: ReturnType<typeof usePushNotificac
                 onClick={() => setReporte(t)}
                 className="-mx-1 min-h-8 rounded px-1 text-xs font-medium text-accent hover:underline"
               >
-                {t === "diario" ? "Ver resumen diario" : "Ver reporte semanal"}
+                {t === "diario" ? "Ver resumen diario" : "Ver reporte de confiabilidad"}
               </button>
             ))}
           </div>

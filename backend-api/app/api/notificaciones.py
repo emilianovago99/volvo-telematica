@@ -6,9 +6,9 @@
   DELETE /api/notificaciones/suscripcion → baja del navegador actual.
   POST   /api/notificaciones/prueba    → notificación de prueba a los navegadores propios.
   POST   /api/notificaciones/correo-prueba → (técnico) correo de prueba a la lista del servidor.
-  GET    /api/notificaciones/resumen?tipo=diario|semanal[&empresa=<id>] → vista previa del reporte por correo
-                                         (asunto, texto y CSV adjuntos). Diario: responsable (su empresa) o
-                                         técnico; semanal: técnico.
+  GET    /api/notificaciones/resumen?tipo=diario|confiabilidad[&empresa=<id>] → vista previa del reporte por
+                                         correo (asunto, texto, HTML y CSV adjuntos). Diario: responsable (su
+                                         empresa) o técnico; confiabilidad (diario de ingeniería): técnico.
   POST   /api/notificaciones/resumen   → envía ese reporte ahora a sus destinatarios configurados.
 
 Las escrituras exigen el mismo Origin que el resto de la API (CSRF). Solo se aceptan endpoints de los
@@ -73,7 +73,7 @@ async def estado(request: Request, user: User, db: Db) -> dict[str, object]:
     if not policy.aplica(user.role):
         return {"aplica": False, "recibe": []}
     # Reportes por correo que este rol puede ver o enviar (vista previa siempre; envío si hay correo).
-    resumenes = ["diario", "semanal"] if user.role == "tecnico" else ["diario"]
+    resumenes = ["diario", "confiabilidad"] if user.role == "tecnico" else ["diario"]
     correo = await _despachador(request).correo_disponible()
     try:
         clave = await _despachador(request).clave_publica()
@@ -145,10 +145,10 @@ async def _reporte(request: Request, user: User, db: Db, tipo: str, empresa: str
     s = auth.settings
     if db is None:
         raise HTTPException(status_code=503, detail="Base de datos no disponible")
-    if tipo == "semanal":
+    if tipo == "confiabilidad":
         if user.role != "tecnico":
-            raise HTTPException(status_code=403, detail="El reporte semanal es para técnicos")
-        return await reportes.reporte_semanal(db, auth, s.public_origin, s.zona_horaria), s.correos_tecnicos
+            raise HTTPException(status_code=403, detail="El reporte de confiabilidad es para técnicos")
+        return await reportes.reporte_tecnico(db, auth, s.public_origin, s.zona_horaria), s.correos_tecnicos
     if user.role not in ("tecnico", "responsable"):
         raise HTTPException(status_code=403, detail="Tu perfil no recibe reportes")
     visibles = [e for e in auth.assignments.scope(user.subject, user.role) if e.buses]
@@ -167,7 +167,7 @@ async def ver_resumen(
     request: Request,
     user: User,
     db: Db,
-    tipo: Literal["diario", "semanal"] = "diario",
+    tipo: Literal["diario", "confiabilidad"] = "diario",
     empresa: str | None = None,
 ) -> dict[str, object]:
     try:
@@ -180,7 +180,7 @@ async def ver_resumen(
 
 class ResumenIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    tipo: Literal["diario", "semanal"] = "diario"
+    tipo: Literal["diario", "confiabilidad"] = "diario"
     empresa: str | None = Field(default=None, max_length=64)
 
 

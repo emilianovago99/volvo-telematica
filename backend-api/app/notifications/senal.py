@@ -2,7 +2,7 @@
 
   - A los 15 min (SIN_SENAL_RESPONSABLE_S) se emite la alerta `sin_senal`: se guarda (bitácora y análisis de
     conectividad), va en vivo al dashboard y avisa al responsable (agrupado).
-  - A la hora (SIN_SENAL_TECNICO_S) se avisa al técnico (`sin_senal_prolongada`, solo aviso: no se guarda).
+  - El técnico no recibe este aviso: las unidades sin señal por más de 1 h van en su reporte diario.
 Cada umbral avisa una vez por corte; en cuanto llega una lectura, se re-arma.
 
 Al arrancar se siembra con la última recepción de cada unidad. Las que ya estaban sin señal no se vuelven a
@@ -22,10 +22,7 @@ from app.notifications import policy
 logger = logging.getLogger(__name__)
 
 INTERVALO_S = 60
-UMBRALES = (
-    (policy.SIN_SENAL, policy.SIN_SENAL_RESPONSABLE_S),
-    (policy.SIN_SENAL_PROLONGADA, policy.SIN_SENAL_TECNICO_S),
-)
+UMBRALES = ((policy.SIN_SENAL, policy.SIN_SENAL_RESPONSABLE_S),)
 
 
 class VigilanteSenal:

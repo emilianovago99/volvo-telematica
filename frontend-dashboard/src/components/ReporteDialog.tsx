@@ -5,13 +5,15 @@ import { descargar } from "../lib/alertFilters";
 interface Reporte {
   asunto: string;
   texto: string;
+  /** Versión HTML con la marca (la que ve quien abre el correo). El logo viaja adjunto como cid:logo. */
+  html?: string;
   adjuntos: { nombre: string; contenido: string }[];
   destinatarios: number;
 }
 
 const TITULO: Record<TipoResumen, string> = {
   diario: "Resumen diario por correo",
-  semanal: "Reporte semanal por correo",
+  confiabilidad: "Reporte diario de confiabilidad",
 };
 
 /**
@@ -22,6 +24,8 @@ export function ReporteDialog({ tipo, correo, onClose }: { tipo: TipoResumen; co
   const [reporte, setReporte] = useState<Reporte>();
   const [error, setError] = useState<string>();
   const [envio, setEnvio] = useState<"listo" | "enviando" | "enviado">("listo");
+  const [vista, setVista] = useState<"correo" | "texto">("correo");
+  const [alto, setAlto] = useState(600);
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -81,8 +85,32 @@ export function ReporteDialog({ tipo, correo, onClose }: { tipo: TipoResumen; co
 
         <div className="min-h-0 flex-1 overflow-auto px-5 py-4">
           {error && !reporte && <p role="alert" className="text-sm font-medium text-bad">{error}</p>}
-          {reporte && (
-            <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-ink">{reporte.texto}</pre>
+          {reporte?.html && (
+            <div role="group" aria-label="Vista" className="mb-3 inline-flex rounded-lg bg-chrome p-0.5 text-xs font-medium">
+              {(["correo", "texto"] as const).map((v) => (
+                <button
+                  key={v}
+                  onClick={() => setVista(v)}
+                  aria-pressed={vista === v}
+                  className={`h-7 rounded-md px-3 ${vista === v ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"}`}
+                >
+                  {v === "correo" ? "Como correo" : "Solo texto"}
+                </button>
+              ))}
+            </div>
+          )}
+          {reporte?.html && vista === "correo" ? (
+            // Sin scripts: solo se permite leer su alto para ajustar el marco y abrir los enlaces en otra pestaña.
+            <iframe
+              title={`Vista previa: ${reporte.asunto}`}
+              sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+              srcDoc={reporte.html.replaceAll("cid:logo", `${location.origin}/icon-192.png`)}
+              onLoad={(e) => setAlto(Math.max(300, e.currentTarget.contentDocument?.documentElement.scrollHeight ?? 600))}
+              style={{ height: alto }}
+              className="w-full rounded-lg border border-line"
+            />
+          ) : (
+            reporte && <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-ink">{reporte.texto}</pre>
           )}
         </div>
 
@@ -103,7 +131,7 @@ export function ReporteDialog({ tipo, correo, onClose }: { tipo: TipoResumen; co
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-muted">
                 {correo && reporte.destinatarios > 0
-                  ? `Se envía solo cada ${tipo === "diario" ? "mañana" : "lunes"} a ${reporte.destinatarios} ${reporte.destinatarios === 1 ? "destinatario" : "destinatarios"}.`
+                  ? `Se envía solo cada mañana a ${reporte.destinatarios} ${reporte.destinatarios === 1 ? "destinatario" : "destinatarios"}.`
                   : "El correo no está configurado en el servidor: aquí puedes ver y descargar el reporte."}
               </p>
               {correo && reporte.destinatarios > 0 && (

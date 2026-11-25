@@ -64,13 +64,18 @@ class Settings(BaseSettings):
     # Correos por empresa (emergencias, posventa y resumen diario), JSON: {"omnibus": ["jefe@..."]}
     # (APP_CORREO_EMPRESAS). Una empresa sin lista usa APP_CORREO_ALERTAS.
     correo_empresas: str = ""
-    # Correos de los técnicos de Volvo (reporte semanal), separados por coma. Vacío = APP_CORREO_ALERTAS.
+    # Correos de los técnicos de Volvo (reporte diario de confiabilidad y ataques), separados por coma.
+    # Vacío = APP_CORREO_ALERTAS.
     correo_tecnicos: str = ""
     # Contacto que aparece en los correos de posventa (vida útil de sensores).
     contacto_posventa: str = "tu distribuidor autorizado de Volvo Buses"
-    # Reportes por correo (hora local): resumen diario al responsable y semanal al técnico (lunes).
+    # Reportes por correo (hora local), todos los días: resumen al responsable y confiabilidad al técnico.
     resumen_diario_hora: int = 7
-    resumen_semanal_hora: int = 8
+    resumen_tecnico_hora: int = 8
+    # La misma alerta de una unidad (o su contraria: alta/baja) no se vuelve a avisar ni a enviar por correo
+    # antes de esto. Evita ráfagas cuando un valor oscila cerca del umbral (p. ej. al mover los sensores en
+    # una demostración). El dashboard sí muestra cada alerta.
+    notif_enfriamiento_s: int = 3600
 
     @property
     def correos_alertas(self) -> list[str]:

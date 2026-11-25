@@ -56,12 +56,13 @@ function hayAtencion(history: TelemetryEvent[]): boolean {
  * Cada rol entra por capas (lib/layout.ts, PESTANAS): Inicio → pestañas por tema → detalle de unidad.
  */
 /**
- * Navegación en la URL (#tab=<pestaña>&empresa=<id>): "atrás" del navegador regresa a la pestaña anterior.
- * `empresa` es el filtro del técnico (sin él, todas las empresas).
+ * Navegación en la URL (#tab=<pestaña>&empresa=<id>&bus=<unidad>): "atrás" del navegador regresa a la pestaña
+ * anterior. `empresa` es el filtro del técnico (sin él, todas las empresas). `bus` abre esa unidad: lo usan los
+ * enlaces directos de los correos y de las notificaciones.
  */
-function leerHash(): { tab?: string; empresa?: string } {
+function leerHash(): { tab?: string; empresa?: string; bus?: string } {
   const p = new URLSearchParams(location.hash.slice(1));
-  return { tab: p.get("tab") ?? undefined, empresa: p.get("empresa") ?? undefined };
+  return { tab: p.get("tab") ?? undefined, empresa: p.get("empresa") ?? undefined, bus: p.get("bus") ?? undefined };
 }
 
 function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
@@ -75,7 +76,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   const pestanas = pestanasDe(user.role);
   const [empresaSel, setEmpresaSel] = useState(() => (tecnico ? leerHash().empresa : undefined));
   const [tabSel, setTabSel] = useState(() => leerHash().tab);
-  const [busSel, setBusSel] = useState<string>();
+  const [busSel, setBusSel] = useState<string | undefined>(() => leerHash().bus);
   const tituloRef = useRef<HTMLHeadingElement>(null);
   const pestana = pestanas.find((p) => p.id === tabSel) ?? pestanas[0];
 
@@ -84,9 +85,14 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
       const h = leerHash();
       setTabSel(h.tab);
       if (tecnico) setEmpresaSel(h.empresa);
+      if (h.bus) setBusSel(h.bus);
     };
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    window.addEventListener("hashchange", onPop); // enlace de una notificación con la app ya abierta
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("hashchange", onPop);
+    };
   }, [tecnico]);
 
   /** Cambia de pestaña y/o de filtro de empresa, y lo deja en el historial. */
@@ -531,6 +537,28 @@ function tomarErrorDeLogin(): string | undefined {
 }
 
 const LOGIN_URL = "/api/auth/login";
+const DESTINO = "volvo.destino";
+
+/** Guarda el enlace directo (#tab=…&bus=…) antes de ir a iniciar sesión: el regreso del login llega a "/". */
+function guardarDestino() {
+  try {
+    if (location.hash.length > 1 && location.hash.length < 300) sessionStorage.setItem(DESTINO, location.hash);
+  } catch {
+    /* sin almacenamiento: se entra al inicio */
+  }
+}
+
+/** Ya con sesión: vuelve al enlace que se abrió antes de iniciar sesión (una sola vez). */
+function restaurarDestino() {
+  try {
+    const destino = sessionStorage.getItem(DESTINO);
+    if (!destino) return;
+    sessionStorage.removeItem(DESTINO);
+    if (!location.hash && destino.startsWith("#")) window.history.replaceState(null, "", location.pathname + location.search + destino);
+  } catch {
+    /* sin almacenamiento */
+  }
+}
 
 /**
  * Pantalla sin sesión. En la primera visita no se muestra: se va directo al formulario de Keycloak
@@ -542,7 +570,10 @@ function Gate({ status, motivo }: { status: SessionStatus; motivo: SignedOutReas
   const redirigir = status === "signed-out" && motivo === "inicial" && !error;
 
   useEffect(() => {
-    if (redirigir) window.location.replace(LOGIN_URL);
+    if (redirigir) {
+      guardarDestino();
+      window.location.replace(LOGIN_URL);
+    }
   }, [redirigir]);
 
   if (status === "loading" || redirigir) {
@@ -594,6 +625,7 @@ function Gate({ status, motivo }: { status: SessionStatus; motivo: SignedOutReas
             )}
             <a
               href={LOGIN_URL}
+              onClick={guardarDestino}
               className="mt-6 inline-flex h-11 w-full items-center justify-center rounded-lg bg-accent text-sm font-medium text-white transition-colors duration-200 hover:bg-accent-hover"
             >
               {error ? "Intentar de nuevo" : "Iniciar sesión"}
@@ -607,6 +639,9 @@ function Gate({ status, motivo }: { status: SessionStatus; motivo: SignedOutReas
 
 export default function App() {
   const { user, status, motivo, logout } = useAuth();
-  if (status === "ready" && user) return <Dashboard user={user} onLogout={() => void logout()} />;
+  if (status === "ready" && user) {
+    restaurarDestino(); // antes de montar el Dashboard: lee la pestaña y la unidad del hash al iniciar
+    return <Dashboard user={user} onLogout={() => void logout()} />;
+  }
   return <Gate status={status} motivo={motivo} />;
 }

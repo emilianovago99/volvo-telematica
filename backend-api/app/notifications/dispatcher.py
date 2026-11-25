@@ -10,7 +10,9 @@ Qué recibe cada quien lo decide policy.py (por rol y categoría):
   - Avisos "agrupados": el primero sale al instante y lo que llegue en los siguientes VENTANA_S se junta en un
     solo aviso, por usuario.
   - Ataques (eventos de seguridad): el primero al instante a los técnicos; después, un resumen cada ATAQUES_S.
+    Por correo a los técnicos (APP_CORREO_TECNICOS): el primero y luego un resumen cada ATAQUES_CORREO_S.
   - Correo: emergencias y posventa a la empresa de la unidad (APP_CORREO_EMPRESAS, o la lista general).
+  - Enfriamiento (APP_NOTIF_ENFRIAMIENTO_S): la misma alerta de una unidad no se repite antes de ese tiempo.
 """
 
 import asyncio
@@ -24,7 +26,7 @@ import httpx
 from app.contracts import AlertEvent, SecurityEvent
 from app.db import push
 from app.db.pool import Database
-from app.notifications import policy
+from app.notifications import correo_html, policy
 from app.security.auth import AuthService
 
 logger = logging.getLogger(__name__)
@@ -48,6 +50,9 @@ class Despachador:
         contacto_posventa: str = "tu distribuidor autorizado de Volvo Buses",
         ventana_s: float = policy.VENTANA_S,
         ataques_s: float = policy.ATAQUES_S,
+        correos_tecnicos: list[str] | None = None,
+        enfriamiento_s: float = policy.COOLDOWN_S,
+        ataques_correo_s: float = policy.ATAQUES_CORREO_S,
     ) -> None:
         self.db = db
         self.auth = auth
@@ -57,9 +62,11 @@ class Despachador:
         self.contacto_posventa = contacto_posventa
         self.ventana_s = ventana_s
         self.ataques_s = ataques_s
+        self.correos_tecnicos = correos_tecnicos or []
+        self.ataques_correo_s = ataques_correo_s
         self.cliente = cliente or httpx.AsyncClient(timeout=15.0)
         self.cola: asyncio.Queue[AlertEvent | SecurityEvent] = asyncio.Queue(maxsize=COLA_MAX)
-        self.enfriamiento = policy.Enfriamiento()
+        self.enfriamiento = policy.Enfriamiento(segundos=enfriamiento_s)
         self._clave_publica: str | None = None
         # Ventanas de agrupación abiertas: clave → elementos pendientes de enviar como resumen.
         self.ventanas: dict[str, list[Any]] = {}
@@ -185,20 +192,37 @@ class Despachador:
 
     # ------------------------------------------------------------ ataques
     async def notificar_ataque(self, evento: SecurityEvent) -> int:
-        """Primer ataque: aviso inmediato a los técnicos. Los siguientes se resumen cada `ataques_s`."""
+        """Primer ataque: aviso inmediato a los técnicos. Los siguientes se resumen cada `ataques_s`.
+
+        Por correo, igual pero en ventanas de `ataques_correo_s` (una racha no llena la bandeja)."""
 
         async def a_tecnicos(datos: dict[str, object]) -> int:
             subs = [s for s in await self._suscripciones() if s.rol == "tecnico"]
             return await self._a_todos(subs, datos, "seguridad")
 
         minutos = max(1, round(self.ataques_s / 60))
-        return await self._en_ventana(
+        enviadas = await self._en_ventana(
             "ataques",
             evento,
             self.ataques_s,
             ahora=lambda e: a_tecnicos(policy.payload_ataque(e)),
             resumen=lambda pend: a_tecnicos(policy.payload_ataques(len(pend), minutos)),
         )
+        if self.correos_tecnicos:
+            origen = self.auth.settings.public_origin
+            min_correo = max(1, round(self.ataques_correo_s / 60))
+            await self._en_ventana(
+                "ataques-correo",
+                evento,
+                self.ataques_correo_s,
+                ahora=lambda e: self._correo_ataques([e], origen, None),
+                resumen=lambda pend: self._correo_ataques(pend, origen, min_correo),
+            )
+        return enviadas
+
+    async def _correo_ataques(self, eventos: list[SecurityEvent], origen: str, minutos: int | None) -> int:
+        ok = await self.enviar_correo(policy.correo_ataques(eventos, origen, minutos), self.correos_tecnicos)
+        return 0 if not ok else len(self.correos_tecnicos)
 
     # ------------------------------------------------------------ agrupación
     async def _en_ventana(
@@ -256,8 +280,22 @@ class Despachador:
         """Correo de prueba a la lista del servidor. NotifierNoDisponible si el correo no está configurado."""
         if not self.correos:
             raise NotifierNoDisponible
+        origen = self.auth.settings.public_origin
         ok = await self.enviar_correo(
             {
+                "html": correo_html.render(
+                    titulo="Los avisos por correo funcionan",
+                    intro="Este es un correo de prueba. Así se verán los avisos de Linked Buses.",
+                    tono="ok",
+                    etiqueta="Prueba",
+                    secciones=[correo_html.Seccion("Qué llega por correo", items=[
+                        "Emergencias: salida de emergencia abierta o extintor sin presión",
+                        "Posventa: sensores al 80 % y al 90 % de su vida útil",
+                        "Seguridad (técnicos): mensajes rechazados por el servidor",
+                        "Reportes diarios con los datos en CSV",
+                    ])],
+                    boton=("Abrir el dashboard", f"{origen}/"),
+                ),
                 "asunto": "Prueba · avisos por correo de Linked Buses",
                 "texto": (
                     "Este es un correo de prueba.\n\n"

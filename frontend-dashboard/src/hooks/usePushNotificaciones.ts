@@ -18,7 +18,7 @@ interface Config {
   clave_publica?: string;
   /** Qué avisos recibe este rol (texto para mostrar; lo decide el backend por rol y categoría). */
   recibe: string[];
-  /** Reportes por correo que puede ver o enviar ("diario", "semanal"). */
+  /** Reportes por correo que puede ver o enviar ("diario", "confiabilidad"). */
   resumenes?: TipoResumen[];
   /** El servidor tiene el correo configurado (se pueden enviar reportes). */
   correo?: boolean;
@@ -26,7 +26,7 @@ interface Config {
   correo_prueba?: boolean;
 }
 
-export type TipoResumen = "diario" | "semanal";
+export type TipoResumen = "diario" | "confiabilidad";
 
 const soportado = () =>
   typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;

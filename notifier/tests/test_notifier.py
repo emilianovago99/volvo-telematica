@@ -149,6 +149,24 @@ def test_correo_con_csv_adjunto(client, smtp):
     assert adjunto.get_payload(decode=True).startswith(b"\xef\xbb\xbfmodelo")  # BOM: Excel lee acentos
 
 
+def test_correo_html_con_logo_y_csv(client, smtp):
+    html = '<html><body><img src="cid:logo"><h1>Emergencia</h1></body></html>'
+    adjunto_in = {"nombre": "alertas.csv", "contenido": "a,b"}
+    assert client.post("/correo", json={**CORREO, "html": html, "adjuntos": [adjunto_in]}).status_code == 202
+    msg = smtp.enviados[0][3]
+    tipos = [p.get_content_type() for p in msg.walk()]
+    # Texto y HTML como alternativas; el logo va dentro del HTML (related) y el CSV como adjunto.
+    assert tipos[:2] == ["multipart/mixed", "multipart/alternative"]
+    assert "text/plain" in tipos and "text/html" in tipos and "multipart/related" in tipos
+    logo = next(p for p in msg.walk() if p.get_content_type() == "image/png")
+    assert logo["Content-ID"] == "<logo>" and logo.get_payload(decode=True).startswith(b"\x89PNG")
+    assert [a.get_filename() for a in msg.iter_attachments()] == ["alertas.csv"]
+
+
+def test_correo_html_demasiado_grande(client, smtp):
+    assert client.post("/correo", json={**CORREO, "html": "x" * (mod.MAX_HTML + 1)}).status_code == 422
+
+
 @pytest.mark.parametrize("nombre", ["../etc/passwd.csv", "reporte.exe", "a b.csv", "x.csv\r\nBcc: y"])
 def test_correo_rechaza_adjuntos_peligrosos(client, smtp, nombre):
     con = {**CORREO, "adjuntos": [{"nombre": nombre, "contenido": "x"}]}

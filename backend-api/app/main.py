@@ -48,6 +48,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.notificaciones = Despachador(
         app.state.db, app.state.auth, settings.notifier_url, correos=settings.correos_alertas,
         correos_empresa=settings.correos_por_empresa, contacto_posventa=settings.contacto_posventa,
+        correos_tecnicos=settings.correos_tecnicos, enfriamiento_s=settings.notif_enfriamiento_s,
     )
     despacho = asyncio.create_task(app.state.notificaciones.correr(), name="notificaciones")
 
@@ -68,7 +69,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ),
         name="sin-senal",
     )
-    # Reportes por correo (resumen diario al responsable, semanal al técnico).
+    # Reportes diarios por correo (resumen al responsable, confiabilidad al técnico).
     programados = asyncio.create_task(
         reportes.programar(app.state.notificaciones, app.state.db, app.state.auth), name="reportes",
     ) if app.state.db is not None else None

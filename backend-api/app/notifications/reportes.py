@@ -3,9 +3,12 @@
   - Resumen diario (responsable, por empresa; APP_RESUMEN_DIARIO_HORA): estado de la flota, alertas de las
     últimas 24 h, unidades sin señal y mantenimiento (sensores por cambiar y próximos, con recomendación y
     contacto de posventa). Adjunto: alertas-24h.csv.
-  - Reporte semanal (técnico, lunes; APP_RESUMEN_SEMANAL_HORA): confiabilidad por modelo normalizada por
-    unidad, hallazgos, vida útil por tipo de sensor, conectividad y ciberseguridad. Adjuntos: reporte por
-    modelo, plan de reemplazos y alertas de la semana.
+  - Reporte de confiabilidad (técnico, diario; APP_RESUMEN_TECNICO_HORA): confiabilidad por modelo de las
+    últimas 24 h normalizada por unidad (contra el día anterior), hallazgos, vida útil por tipo de sensor,
+    conectividad y ciberseguridad. Adjuntos: reporte por modelo, plan de reemplazos y alertas del día.
+    Al técnico no le llegan alertas sueltas de sensores: esto es lo que lee, una vez al día.
+
+Cada reporte va en texto y en HTML con la marca (correo_html.py); el HTML sale del mismo texto.
 
 Las métricas son las mismas que muestra el dashboard (frontend-dashboard/src/lib/modelos.ts y
 components/dashboard/VidaResumen.tsx): mantener sincronizadas.
@@ -22,7 +25,7 @@ import asyncpg
 
 from app import vida_util
 from app.contracts import AlertEvent
-from app.notifications import policy
+from app.notifications import correo_html, policy
 from app.security.auth import AuthService, Empresa
 
 logger = logging.getLogger(__name__)
@@ -101,9 +104,13 @@ class Reporte:
     asunto: str
     texto: str
     adjuntos: list[dict[str, str]] = field(default_factory=list)
+    html: str | None = None
 
     def a_dict(self) -> dict[str, object]:
-        return {"asunto": self.asunto, "texto": self.texto, "adjuntos": self.adjuntos}
+        d: dict[str, object] = {"asunto": self.asunto, "texto": self.texto, "adjuntos": self.adjuntos}
+        if self.html:
+            d["html"] = self.html
+        return d
 
 
 # ---------------------------------------------------------------- métricas
@@ -169,7 +176,8 @@ def hallazgos(
     out: list[str] = []
     if bloqueados:
         out.append(
-            f"{bloqueados} mensajes rechazados en {dias} días: posible ataque o equipo mal configurado."
+            f"{bloqueados} mensajes rechazados en {'24 h' if dias == 1 else f'{dias} días'}: "
+            "posible ataque o equipo mal configurado."
         )
     prom = promedio(m)
     for x in m:
@@ -359,24 +367,43 @@ async def resumen_diario(
         "— Linked Buses. Reporte automático; no respondas a este correo.",
     ]
     empresa_de = {b: empresa.nombre for b in buses}
+    html = correo_html.render(
+        titulo=f"Resumen diario · {empresa.nombre}",
+        intro=f"{fecha_local} · estado de tus unidades, alertas de las últimas 24 h y mantenimiento.",
+        tono="critica" if por_cat["seguridad"] or rojo
+        else ("advertencia" if dia or ambar or sin_senal else "ok"),
+        etiqueta="Resumen diario",
+        datos=[
+            ("Unidades reportando", f"{len(buses) - len(sin_senal)} de {len(buses)}"),
+            ("Alertas en 24 h", str(len(dia))),
+            ("Sensores por cambiar", str(len(rojo))),
+        ],
+        secciones=correo_html.desde_lineas(lineas[2:]),
+        boton=("Abrir el resumen", f"{origen}/#tab=inicio"),
+        enlaces=[("Mantenimiento", f"{origen}/#tab=mantenimiento"), ("Alertas", f"{origen}/#tab=alertas")],
+        pie="Reporte automático de Linked Buses · alertas de 24 h en el CSV adjunto. "
+        "No respondas a este correo.",
+    )
     return Reporte(
         asunto=f"Resumen diario · {empresa.nombre} · {_n(len(dia), 'alerta', 'alertas')} · "
         f"{_n(len(rojo), 'sensor', 'sensores')} por cambiar",
         texto="\n".join(lineas),
+        html=html,
         adjuntos=[{"nombre": f"alertas-24h-{empresa.id}.csv", "contenido": _alertas_csv(dia, empresa_de)}],
     )
 
 
-# ---------------------------------------------------------------- reporte semanal (técnico)
+# ---------------------------------------------------------------- reporte de confiabilidad (técnico, diario)
 
 
-async def reporte_semanal(
-    db, auth: AuthService, origen: str, zona: str, ahora: datetime | None = None
+async def reporte_tecnico(
+    db, auth: AuthService, origen: str, zona: str, ahora: datetime | None = None, dias: int = 1
 ) -> Reporte:
     from app.db import repository
 
     ahora = ahora or datetime.now(UTC)
-    dias = 7
+    periodo = "últimas 24 h" if dias == 1 else f"últimos {dias} días"
+    anterior = "el día anterior" if dias == 1 else "el periodo anterior"
     empresas = [e for e in auth.assignments.empresas.values() if e.buses]
     empresa_de = {b: e.nombre for e in empresas for b in e.buses}
     buses = sorted(empresa_de)
@@ -384,8 +411,8 @@ async def reporte_semanal(
     modelos = {b: (info.get(b) or {}).get("modelo") or "sin modelo" for b in buses}
     m = metricas_por_modelo(modelos, alertas, ahora, dias)
     prom = promedio(m)
-    semana = [a for a in alertas if a.creada_en >= ahora - dias * DIA]
-    cortes = Counter(modelos[a.bus_id] for a in semana if a.tipo == policy.SIN_SENAL)
+    recientes = [a for a in alertas if a.creada_en >= ahora - dias * DIA]
+    cortes = Counter(modelos[a.bus_id] for a in recientes if a.tipo == policy.SIN_SENAL)
     sin_senal = _sin_senal(info, buses, ahora, policy.SIN_SENAL_TECNICO_S)
     try:
         seg = await repository.security_stats(db, ahora - dias * DIA)
@@ -397,9 +424,9 @@ async def reporte_semanal(
     fecha_local = ahora.astimezone(ZoneInfo(zona)).strftime("%d/%m/%Y")
 
     lineas = [
-        f"Reporte semanal de confiabilidad · {fecha_local}",
+        f"Reporte diario de confiabilidad · {fecha_local}",
         f"{_n(len(buses), 'unidad', 'unidades')} · {_n(len(empresas), 'cliente', 'clientes')} · "
-        f"{_n(len(m), 'modelo', 'modelos')} · últimos {dias} días",
+        f"{_n(len(m), 'modelo', 'modelos')} · {periodo}",
         "",
         "HALLAZGOS",
         *(
@@ -416,7 +443,7 @@ async def reporte_semanal(
         tendencia = ""
         if x.previo:
             d = (x.por_unidad_dia - x.previo) / x.previo
-            tendencia = f" · {'▲' if d > 0 else '▼'} {abs(d) * 100:.0f} % vs. semana anterior"
+            tendencia = f" · {'▲' if d > 0 else '▼'} {abs(d) * 100:.0f} % vs. {anterior}"
         peor = (
             f" · más falla: {COMPONENTES[x.peor].lower()} ({len(x.afectadas[x.peor])} de {len(x.unidades)})"
             if x.peor
@@ -442,7 +469,7 @@ async def reporte_semanal(
     lineas += [
         "",
         "CONECTIVIDAD",
-        f"- Cortes de señal de más de 15 min en la semana: {sum(cortes.values())}"
+        f"- Cortes de señal de más de 15 min ({periodo}): {sum(cortes.values())}"
         + (
             " (" + ", ".join(f"{nombre_modelo(k)}: {n}" for k, n in cortes.most_common()) + ")"
             if cortes
@@ -456,7 +483,7 @@ async def reporte_semanal(
         *(f"- {k}: {n}" for k, n in por_ataque.most_common()),
         "",
         f"Detalle en el dashboard: {origen}/#tab=inicio",
-        "Adjuntos: reporte por modelo, plan de reemplazos de sensores y alertas de la semana (CSV).",
+        f"Adjuntos: reporte por modelo, plan de reemplazos de sensores y alertas ({periodo}, CSV).",
         "",
         "— Linked Buses. Reporte automático; no respondas a este correo.",
     ]
@@ -468,7 +495,7 @@ async def reporte_semanal(
                 "unidades",
                 f"alertas ({dias} d)",
                 "alertas por unidad al dia",
-                "semana anterior",
+                "periodo anterior",
                 "componente que mas falla",
                 *(f"% unidades afectadas: {c}" for c in COMPONENTES.values()),
             ],
@@ -520,15 +547,40 @@ async def reporte_semanal(
         ]
     )
     fecha = ahora.date().isoformat()
+    rojos = sum(t["rojo"] for t in tipos)
+    html = correo_html.render(
+        titulo="Reporte diario de confiabilidad" if dias == 1 else "Reporte de confiabilidad",
+        intro=f"{fecha_local} · {lineas[1]}. Lo que falló, en qué modelo, qué sensores cambiar y qué "
+        "ataques se bloquearon.",
+        tono="critica" if seg["bloqueados"] else ("advertencia" if rojos or sin_senal else "ok"),
+        etiqueta="Ingeniería · resumen del día" if dias == 1 else "Ingeniería",
+        datos=[
+            ("Alertas por unidad al día", f"{prom:.2f}"),
+            ("Sensores por cambiar", str(rojos)),
+            ("Sin señal por más de 1 h", str(len(sin_senal))),
+            ("Mensajes rechazados", str(seg["bloqueados"])),
+        ],
+        secciones=correo_html.desde_lineas(lineas[3:]),
+        boton=("Abrir Ingeniería", f"{origen}/#tab=componentes"),
+        enlaces=[
+            ("Modelos", f"{origen}/#tab=modelos"),
+            ("Vida útil", f"{origen}/#tab=mantenimiento"),
+            ("Seguridad", f"{origen}/#tab=seguridad"),
+        ],
+        pie="Reporte automático de Linked Buses · datos completos en los CSV adjuntos. "
+        "No respondas a este correo.",
+    )
+    sufijo = "24h" if dias == 1 else f"{dias}d"
     return Reporte(
-        asunto=f"Reporte semanal de confiabilidad · {fecha_local} · {_n(len(m), 'modelo', 'modelos')} · "
+        asunto=f"Confiabilidad del día · {fecha_local} · {_n(len(m), 'modelo', 'modelos')} · "
         f"{seg['bloqueados']} ataques bloqueados",
         texto="\n".join(lineas),
         adjuntos=[
             {"nombre": f"reporte-modelos-{fecha}.csv", "contenido": reporte_modelos},
             {"nombre": f"plan-reemplazos-{fecha}.csv", "contenido": plan},
-            {"nombre": f"alertas-7d-{fecha}.csv", "contenido": _alertas_csv(semana, empresa_de)},
+            {"nombre": f"alertas-{sufijo}-{fecha}.csv", "contenido": _alertas_csv(recientes, empresa_de)},
         ],
+        html=html,
     )
 
 
@@ -536,10 +588,10 @@ async def reporte_semanal(
 
 
 async def programar(despachador, db, auth: AuthService, intervalo_s: float = INTERVALO_S) -> None:
-    """Tarea de fondo: envía el resumen diario y el reporte semanal a su hora (zona horaria del servidor)."""
+    """Tarea de fondo: envía el resumen diario (responsable) y el de confiabilidad (técnico) a su hora."""
     s = auth.settings
     ultimo_diario: date | None = None
-    ultima_semana: tuple[int, int] | None = None
+    ultimo_tecnico: date | None = None
     while True:
         await asyncio.sleep(intervalo_s)
         try:
@@ -556,11 +608,10 @@ async def programar(despachador, db, auth: AuthService, intervalo_s: float = INT
                             db, e, s.public_origin, s.zona_horaria, despachador.contacto_posventa
                         )
                         await despachador.enviar_correo(r.a_dict(), para)
-            semana = local.isocalendar()[:2]
-            if local.weekday() == 0 and local.hour == s.resumen_semanal_hora and ultima_semana != semana:
-                ultima_semana = semana
+            if local.hour == s.resumen_tecnico_hora and ultimo_tecnico != local.date():
+                ultimo_tecnico = local.date()
                 if s.correos_tecnicos:
-                    r = await reporte_semanal(db, auth, s.public_origin, s.zona_horaria)
+                    r = await reporte_tecnico(db, auth, s.public_origin, s.zona_horaria)
                     await despachador.enviar_correo(r.a_dict(), s.correos_tecnicos)
         except (OSError, asyncpg.PostgresError) as exc:
             logger.error("No se pudo generar un reporte programado (%s)", type(exc).__name__)

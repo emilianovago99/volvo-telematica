@@ -12,13 +12,15 @@ Cada rol recibe lo que **puede atender**, no "lo más grave". Por eso la políti
 | Categoría | Ejemplos | Responsable (opera la flota) | Técnico (Volvo, producto) |
 |---|---|---|---|
 | Seguridad del pasajero | Extintor sin presión, salida de emergencia abierta | Aviso **inmediato** que se queda en pantalla + **correo** | — |
-| Operación | A/C, CO₂, agua, sanitario, temperatura de cabina | Aviso **agrupado** | — (dashboard y reporte semanal) |
-| Sin señal | Unidad sin enviar datos | Aviso agrupado a los **15 min** | Aviso agrupado a la **1 h** |
-| Mantenimiento | Sensor al 80 % / 90 % de su vida útil | **Correo de posventa** en ambos umbrales; aviso **silencioso** solo al 90 % | — (pestaña Vida útil y reporte semanal) |
-| Ciberseguridad | Firma inválida, replay, unidad desconocida | — | Aviso **inmediato** con el primero; luego **un resumen cada 15 min** |
+| Operación | A/C, CO₂, agua, sanitario, temperatura de cabina | Aviso **agrupado** | — (dashboard y reporte diario de confiabilidad) |
+| Sin señal | Unidad sin enviar datos | Aviso agrupado a los **15 min** | — (reporte diario: unidades sin señal por más de 1 h) |
+| Mantenimiento | Sensor al 80 % / 90 % de su vida útil | **Correo de posventa** en ambos umbrales; aviso **silencioso** solo al 90 % | — (pestaña Vida útil y reporte diario) |
+| Ciberseguridad | Firma inválida, replay, unidad desconocida | — | Aviso **inmediato** con el primero; luego **un resumen cada 15 min**. **Correo**: el primero y luego un resumen por hora |
 | Info | Humedad | Solo dashboard | Solo dashboard |
 
 - **El chofer no recibe nada en el celular**: va manejando.
+- **El técnico solo recibe seguridad** (ataques). Las alertas de sensores de cada unidad no le interesan una por
+  una: las lee juntas, una vez al día, en el **reporte diario de confiabilidad**.
 - El alcance es el mismo que el del WebSocket (`backend-api/config/assignments.json`): un responsable solo recibe
   avisos de las unidades de su empresa.
 - **En el dashboard** las ventanas emergentes siguen el mismo criterio: el responsable ve emergencias, operación
@@ -27,7 +29,9 @@ Cada rol recibe lo que **puede atender**, no "lo más grave". Por eso la políti
 ## Anti-spam
 
 - El motor de alertas emite una sola vez mientras la condición sigue activa; además, la misma alerta (unidad +
-  tipo) no se repite antes de **10 minutos** aunque oscile.
+  **familia**: "alta" y "baja" del mismo sensor cuentan como una) no se repite, ni por aviso ni por correo, antes
+  de **1 hora** (`NOTIF_ENFRIAMIENTO_S`, 3600). Así un valor que oscila cerca del umbral, o sensores que se mueven
+  en una demostración, no generan una ráfaga. La bitácora y el dashboard sí muestran cada alerta.
 - **Agrupación** (`VENTANA_S`, 3 min por usuario): el primer aviso sale al instante; lo que llegue en los
   siguientes 3 minutos se junta en uno solo ("2 unidades requieren atención" + las primeras tres). Una racha
   produce como máximo un aviso cada 3 minutos. Las emergencias no esperan.
@@ -65,7 +69,7 @@ MQTT ─► backend-api ──(cola en memoria)──► notifier ──► serv
 | POST | `/api/notificaciones/suscripcion` | Alta del navegador actual (`PushSubscription.toJSON()`) |
 | DELETE | `/api/notificaciones/suscripcion` | Baja del navegador actual (solo las propias) |
 | POST | `/api/notificaciones/prueba` | Notificación de prueba a los navegadores propios |
-| GET | `/api/notificaciones/resumen?tipo=diario\|semanal` | Vista previa del reporte por correo (texto y CSV) |
+| GET | `/api/notificaciones/resumen?tipo=diario\|confiabilidad` | Vista previa del reporte por correo (texto, HTML y CSV) |
 | POST | `/api/notificaciones/resumen` | Envía ese reporte ahora a sus destinatarios |
 
 Máximo 10 navegadores por cuenta. Todo queda en la bitácora de auditoría.
@@ -90,7 +94,8 @@ el `.env` **del servidor**.
 | **Emergencia** | Extintor sin presión o salida de emergencia abierta | Empresa de la unidad |
 | **Posventa** | Un sensor llega al 80 % (programar en el próximo servicio) o al 90 % (cambio prioritario) | Empresa de la unidad |
 | **Resumen diario** | Cada día a las `RESUMEN_DIARIO_HORA` (7:00) | Empresa (responsable) |
-| **Reporte semanal** | Lunes a las `RESUMEN_SEMANAL_HORA` (8:00) | Técnicos de Volvo |
+| **Reporte de confiabilidad** | Cada día a las `RESUMEN_TECNICO_HORA` (8:00) | Técnicos de Volvo |
+| **Ataque bloqueado** | El primero al instante; luego un resumen por hora mientras siga | Técnicos de Volvo |
 
 - **Posventa**: dice qué sensor, de qué unidad, a qué % llegó y cuándo llega al 100 %; recomienda qué hacer,
   qué refacción pedir (modelo del sensor) y a quién llamar (`CONTACTO_POSVENTA`). Pide registrar el cambio en el
@@ -98,13 +103,21 @@ el `.env` **del servidor**.
 - **Resumen diario** (responsable): unidades reportando y sin señal, alertas de 24 h por categoría, unidades
   con más alertas, lo que más se repitió, y mantenimiento (cambiar ya / próximos con fecha) con recomendación y
   contacto. Adjunto: CSV de las alertas del día.
-- **Reporte semanal** (técnico): hallazgos (incluye si un problema aparece en **todos** los clientes con ese
-  modelo, apunta a producto, o en **uno solo**, apunta a uso), confiabilidad por modelo normalizada por
-  unidad con tendencia contra la semana anterior, vida útil por tipo de sensor (cambios a 30 y 90 días),
-  conectividad y ciberseguridad. Adjuntos: reporte por modelo, plan de reemplazos y alertas de la semana (CSV).
-- **Vista previa**: campana → *Reportes por correo* → *Ver resumen diario* / *Ver reporte semanal*. Muestra el
-  mismo texto y permite descargar los CSV aunque el correo no esté configurado; si lo está, **Enviar ahora**.
-  API: `GET/POST /api/notificaciones/resumen` (diario: responsable de su empresa o técnico; semanal: técnico).
+- **Reporte de confiabilidad** (técnico, diario; ya no hay reporte semanal): hallazgos (incluye si un problema
+  aparece en **todos** los clientes con ese modelo, apunta a producto, o en **uno solo**, apunta a uso),
+  confiabilidad por modelo de las últimas 24 h normalizada por unidad con tendencia contra el día anterior, vida
+  útil por tipo de sensor (cambios a 30 y 90 días), conectividad y ciberseguridad. Adjuntos: reporte por modelo,
+  plan de reemplazos y alertas de 24 h (CSV).
+- **Formato**: cada correo va en **HTML con la marca** (logo incrustado, paleta del dashboard, color por
+  urgencia, botón) y en texto plano para clientes que no muestran HTML
+  (`backend-api/app/notifications/correo_html.py`; el logo está en `notifier/notifier/logo.png`).
+- **Enlaces directos**: los correos y las notificaciones abren la unidad y la pestaña exactas
+  (`/#tab=unidades&bus=VOLVO-9800-01`, `/#tab=mantenimiento&bus=…`, `/#tab=seguridad`). Si no hay sesión, se
+  inicia sesión y luego se llega a ese mismo lugar.
+- **Vista previa**: campana → *Reportes por correo* → *Ver resumen diario* / *Ver reporte de confiabilidad*.
+  Muestra el correo tal como llega (o solo el texto) y permite descargar los CSV aunque el correo no esté
+  configurado; si lo está, **Enviar ahora**. API: `GET/POST /api/notificaciones/resumen?tipo=diario|confiabilidad`
+  (diario: responsable de su empresa o técnico; confiabilidad: técnico).
 - Destinatarios: `CORREO_EMPRESAS` (JSON por empresa), `CORREO_TECNICOS`; si faltan, `CORREO_ALERTAS`.
 - El técnico puede probar el correo: campana → **Probar correo de alertas** (si está configurado).
 - Este SMTP es exclusivo del `notifier`; no configura los correos de inicio de sesión/invitación de Keycloak.

@@ -46,7 +46,15 @@ self.addEventListener("notificationclick", (event) => {
     (async () => {
       const abiertas = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       const propia = abiertas.find((c) => new URL(c.url).origin === self.location.origin);
-      if (propia) return propia.focus();
+      if (propia) {
+        // Lleva la pestaña ya abierta al enlace del aviso (unidad o sección), no solo al frente.
+        try {
+          if ("navigate" in propia) await propia.navigate(url);
+        } catch {
+          /* ventana no controlada por este service worker: solo se enfoca */
+        }
+        return propia.focus();
+      }
       return self.clients.openWindow(url);
     })(),
   );

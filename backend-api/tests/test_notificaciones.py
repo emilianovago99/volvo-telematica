@@ -65,12 +65,12 @@ def auth(tmp_path):
         ("responsable", "vida_util_rojo_ac_temp_c", "critica", "silencioso"),
         ("responsable", "vida_util_ambar_ac_temp_c", "advertencia", None),  # solo correo de posventa
         ("responsable", "cabina_humedad_alta", "info", None),
-        # Técnico: producto. Lo operativo no le llega al celular.
+        # Técnico: solo seguridad (ataques). Las alertas de sensores van en su reporte diario.
         ("tecnico", "salida_emergencia_abierta", "critica", None),
         ("tecnico", "ac_temp_alta", "advertencia", None),
         ("tecnico", "vida_util_rojo_ac_temp_c", "critica", None),
         ("tecnico", "sin_senal", "advertencia", None),
-        ("tecnico", "sin_senal_prolongada", "advertencia", "agrupado"),
+        ("tecnico", "sin_senal_prolongada", "advertencia", None),
         # Chofer: va manejando.
         ("chofer", "salida_emergencia_abierta", "critica", None),
     ],
@@ -87,6 +87,9 @@ def test_contenido_sin_valores_de_sensores():
     assert p["body"] == "Aire acondicionado por encima del rango"
     assert not any(c.isdigit() for c in str(p["body"]))
     assert p["tag"] == "VOLVO-9800-01:ac_temp_alta"
+    assert p["url"] == "/#tab=unidades&bus=VOLVO-9800-01"  # enlace directo a la unidad
+    vida = policy.payload(alerta(tipo="vida_util_rojo_ac_temp_c"))
+    assert vida["url"] == "/#tab=mantenimiento&bus=VOLVO-9800-01"
     assert policy.payload(alerta(tipo="tipo_nuevo"))["body"] == policy.ETIQUETA_GENERICA
 
 
@@ -97,6 +100,31 @@ def test_enfriamiento():
     assert e.permitir("B1", "otro", ahora=10)  # otra alerta de la misma unidad
     assert e.permitir("B2", "t", ahora=10)     # misma alerta en otra unidad
     assert e.permitir("B1", "t", ahora=601)
+    # "alta" y "baja" del mismo sensor son la misma familia: un valor que salta de un extremo al otro
+    # (sensor movido en una demo) no genera un segundo aviso.
+    assert e.permitir("B1", "ac_temp_alta", ahora=1000)
+    assert not e.permitir("B1", "ac_temp_baja", ahora=1100)
+    assert e.permitir("B1", "wc_nivel_bajo", ahora=1100)
+    assert policy.Enfriamiento().segundos == 3600
+
+
+def test_correo_html_escapa_y_enlaza():
+    a = alerta("VOLVO-9800-01", tipo="salida_emergencia_abierta", severidad="critica")
+    c = policy.correo(a, "https://telematica.example", "America/Mexico_City")
+    assert 'href="https://telematica.example/#tab=unidades&amp;bus=VOLVO-9800-01"' in c["html"]
+    assert "cid:logo" in c["html"] and "#b42318" in c["html"]  # logo y color de emergencia
+    assert "https://telematica.example/#tab=unidades&bus=VOLVO-9800-01" in c["texto"]
+    from app.notifications import correo_html
+    h = correo_html.render(titulo="<script>x</script>", datos=[("a", "<b>")])
+    assert "<script>x" not in h and "&lt;script&gt;" in h and "&lt;b&gt;" in h
+
+
+def test_correo_ataques_sin_datos_del_atacante():
+    ev = [SecurityEvent(tipo="firma_invalida", severidad="critica", bus_id="<img src=x>" + "A" * 80,
+                        ocurrido_en=datetime.now(UTC), detalle={"payload": "<script>"})]
+    c = policy.correo_ataques(ev, "https://x", None)
+    assert "<script>" not in c["html"] + c["texto"] and "<img src=x" not in c["html"]
+    assert "firma inválida" in c["html"] and 'href="https://x/#tab=seguridad"' in c["html"]
 
 
 def test_endpoint_permitido():
@@ -117,7 +145,7 @@ def test_destinatarios_por_rol_y_alcance(auth):
     assert nombres(alerta("VOLVO-9800-03", severidad="critica")) == ["resp-omni"]
     assert nombres(alerta("VOLVO-9800-02", tipo="ac_temp_alta", severidad="advertencia")) == ["resp"]
     assert nombres(alerta(severidad="info", tipo="cabina_humedad_alta")) == []
-    assert nombres(alerta("VOLVO-9800-03", tipo="sin_senal_prolongada", severidad="advertencia")) == ["tec"]
+    assert nombres(alerta("VOLVO-9800-03", tipo="sin_senal_prolongada", severidad="advertencia")) == []
 
 
 def test_encolar_ignora_severidades_que_nadie_recibe(auth):
@@ -237,7 +265,7 @@ def test_estado_por_rol(client):
     assert r["aplica"] and r["clave_publica"] == "BPUB"
     assert r["recibe"] == policy.DESCRIPCION["responsable"] and r["resumenes"] == ["diario"]
     t = as_(client, "tec").get("/api/notificaciones").json()
-    assert t["recibe"] == policy.DESCRIPCION["tecnico"] and t["resumenes"] == ["diario", "semanal"]
+    assert t["recibe"] == policy.DESCRIPCION["tecnico"] and t["resumenes"] == ["diario", "confiabilidad"]
     client.cookies.clear()
     assert client.get("/api/notificaciones").status_code == 401
 
@@ -402,7 +430,7 @@ def test_vigilante_sin_senal():
     a = v.revisar(t0 + timedelta(minutes=16))
     assert [(x.tipo, x.seq) for x in a] == [("sin_senal", 7)]
     assert v.revisar(t0 + timedelta(minutes=30)) == []  # una vez por corte
-    assert [x.tipo for x in v.revisar(t0 + timedelta(minutes=61))] == ["sin_senal_prolongada"]
+    assert v.revisar(t0 + timedelta(minutes=61)) == []  # el técnico lo ve en su reporte diario, no como aviso
     v.visto("B1", 8, t0 + timedelta(minutes=62))  # vuelve la señal: se re-arma
     assert [x.tipo for x in v.revisar(t0 + timedelta(minutes=80))] == ["sin_senal"]
     # Al arrancar, un corte viejo no se vuelve a avisar.
@@ -504,22 +532,28 @@ async def test_resumen_diario_responsable(datos_falsos):
     assert "salida_emergencia_abierta" in r.adjuntos[0]["contenido"]
 
 
-async def test_reporte_semanal_tecnico(datos_falsos, auth):
-    r = await reportes.reporte_semanal(object(), auth, "https://x", "America/Mexico_City", ahora=AHORA)
+async def test_reporte_tecnico_diario(datos_falsos, auth):
+    r = await reportes.reporte_tecnico(
+        object(), auth, "https://x", "America/Mexico_City", ahora=AHORA, dias=7
+    )
     assert "CONFIABILIDAD POR MODELO" in r.texto and "9800 DD: 3 unidades" in r.texto
     assert "sensores (vida útil)" not in r.texto  # el desgaste no cuenta como falla del modelo
     assert "mensajes rechazados: 4" in r.texto and "firma inválida: 3" in r.texto
     assert "Temperatura del A/C (DS18B20): 1 instalado ·" in r.texto
     nombres = [a["nombre"].split("-2")[0] for a in r.adjuntos]
     assert nombres == ["reporte-modelos", "plan-reemplazos", "alertas-7d"]
+    assert r.html and "Linked" in r.html and 'href="https://x/#tab=componentes"' in r.html
+    d = await reportes.reporte_tecnico(object(), auth, "https://x", "America/Mexico_City", ahora=AHORA)
+    assert d.texto.startswith("Reporte diario de confiabilidad") and "últimas 24 h" in d.texto
+    assert d.adjuntos[2]["nombre"].startswith("alertas-24h") and "semana" not in d.texto
 
 
 def test_api_resumen_permisos_y_envio(client, datos_falsos):
     r = as_(client, "resp").get("/api/notificaciones/resumen?tipo=diario")
     assert r.status_code == 200 and r.json()["asunto"].startswith("Resumen diario · Tec Laguna")
-    assert as_(client, "resp").get("/api/notificaciones/resumen?tipo=semanal").status_code == 403
+    assert as_(client, "resp").get("/api/notificaciones/resumen?tipo=confiabilidad").status_code == 403
     assert as_(client, "resp").get("/api/notificaciones/resumen?empresa=omnibus").status_code == 404  # ajena
-    assert as_(client, "tec").get("/api/notificaciones/resumen?tipo=semanal").status_code == 200
+    assert as_(client, "tec").get("/api/notificaciones/resumen?tipo=confiabilidad").status_code == 200
     assert as_(client, "chofer").get("/api/notificaciones/resumen").status_code == 403
     # Enviar: sin destinatarios → 503; con correo configurado → a la lista de la empresa.
     assert as_(client, "resp").post("/api/notificaciones/resumen", json={"tipo": "diario"},
