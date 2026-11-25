@@ -1,7 +1,7 @@
 // Validación en tiempo de ejecución de lo que llega del servidor (/ws/live y /api).
 // No se confía ciegamente en el JSON: un mensaje con forma inesperada se descarta en lugar de
 // romper la interfaz. Espejo de backend-api/app/contracts.py; sin dependencias externas a propósito.
-import type { AlertEvent, EmpresaPerfil, EstiloBus, EstiloEvento, EstiloGuardado, LiveEnvelope, SecurityEvent, Sensores, Severidad, TelemetryEvent } from "../types/telemetry";
+import type { AlertEvent, EmpresaPerfil, EstiloBus, EstiloLib, EstilosDatos, VersionEstilo, LiveEnvelope, SecurityEvent, Sensores, Severidad, TelemetryEvent } from "../types/telemetry";
 import { SENSORS } from "./sensors";
 
 type Obj = Record<string, unknown>;
@@ -102,19 +102,55 @@ export function parseEstiloBus(v: unknown): EstiloBus | null {
   };
 }
 
-export function parseEstiloGuardado(v: unknown): EstiloGuardado | null {
-  if (!isObj(v)) return null;
+const isId = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0;
+
+export function parseEstiloLib(v: unknown): EstiloLib | null {
+  if (!isObj(v) || !isId(v.id) || !isStr(v.nombre)) return null;
+  const estilo = parseEstiloBus(v.estilo);
+  if (!estilo) return null;
   return {
-    estilo: v.estilo == null ? null : parseEstiloBus(v.estilo),
+    id: v.id,
+    nombre: v.nombre,
+    empresa_id: optNullStr(v.empresa_id),
+    estilo,
+    en_uso: Array.isArray(v.en_uso) ? v.en_uso.filter(isStr) : [],
+    gestionable: v.gestionable === true,
+    creado_por: optNullStr(v.creado_por) ?? "",
+    actualizado_por: optNullStr(v.actualizado_por) ?? "",
     actualizado_en: optNullStr(v.actualizado_en),
-    actualizado_por: optNullStr(v.actualizado_por),
   };
 }
 
-export function parseEstiloEvento(v: unknown): EstiloEvento | null {
-  if (!isObj(v) || (v.ambito !== "empresa" && v.ambito !== "bus") || !isStr(v.ref) || !isStr(v.empresa_id)) return null;
-  const g = parseEstiloGuardado(v);
-  return g && { ...g, ambito: v.ambito, ref: v.ref, empresa_id: v.empresa_id };
+export function parseEstilosDatos(v: unknown): EstilosDatos | null {
+  if (!isObj(v) || !isObj(v.asignaciones)) return null;
+  const asig = (m: unknown): Record<string, number | null> =>
+    Object.fromEntries(
+      Object.entries(isObj(m) ? m : {}).filter(([, x]) => x === null || isId(x)) as [string, number | null][],
+    );
+  return {
+    biblioteca: parseList(v.biblioteca, parseEstiloLib),
+    asignaciones: { empresas: asig(v.asignaciones.empresas), buses: asig(v.asignaciones.buses) },
+  };
+}
+
+export function parseVersionEstilo(v: unknown): VersionEstilo | null {
+  if (!isObj(v) || !isId(v.id) || !isStr(v.accion) || !isStr(v.nombre)) return null;
+  const acciones = ["crear", "editar", "renombrar", "eliminar", "restaurar"] as const;
+  if (!acciones.includes(v.accion as (typeof acciones)[number])) return null;
+  const r = isObj(v.resumen) ? v.resumen : {};
+  return {
+    id: v.id,
+    accion: v.accion as VersionEstilo["accion"],
+    cambiado_en: optNullStr(v.cambiado_en),
+    cambiado_por: optNullStr(v.cambiado_por) ?? "",
+    nombre: v.nombre,
+    resumen: {
+      alta: isHex(r.alta) ? r.alta : undefined,
+      baja: isHex(r.baja) ? r.baja : undefined,
+      linea: isHex(r.linea) ? r.linea : undefined,
+    },
+    tiene_arte: v.tiene_arte === true,
+  };
 }
 
 export function parseEnvelope(raw: unknown): LiveEnvelope | null {
@@ -134,9 +170,10 @@ export function parseEnvelope(raw: unknown): LiveEnvelope | null {
     const data = parseAlert(msg.data);
     return data && { type: "alert", data };
   }
-  if (msg.type === "estilo") {
-    const data = parseEstiloEvento(msg.data);
-    return data && { type: "estilo", data };
+  if (msg.type === "estilos") {
+    const d = isObj(msg.data) ? msg.data : {};
+    const empresas = Array.isArray(d.empresas) ? d.empresas.filter(isStr) : null;
+    return { type: "estilos", data: { empresas } };
   }
   if (msg.type === "empresa") {
     const data = parseEmpresaPerfil(msg.data);

@@ -220,23 +220,52 @@ class EstiloBus(BaseModel):
         return self
 
 
-class EstiloCambio(BaseModel):
-    """Cuerpo de PUT /api/estilos/{ambito}/{ref}. `estilo: null` = volver a heredar."""
+NombreEstilo = Annotated[str, Field(min_length=1, max_length=60, pattern=r"^[^\x00-\x1f\x7f]+$")]
+
+
+def _limpiar_nombre(v: Any) -> Any:
+    return " ".join(v.split()) if isinstance(v, str) else v
+
+
+class EstiloCrear(BaseModel):
+    """POST /api/estilos/biblioteca. `empresa_id` solo lo puede elegir un técnico (None = todas las empresas);
+    el estilo de un responsable siempre es de su empresa."""
 
     model_config = ConfigDict(extra="forbid")
 
-    estilo: EstiloBus | None
+    nombre: NombreEstilo
+    estilo: EstiloBus
+    empresa_id: str | None = None
+
+    _nombre = field_validator("nombre", mode="before")(_limpiar_nombre)
 
 
-class EstiloEvento(BaseModel):
-    ambito: Literal["empresa", "bus"]
-    ref: str
-    empresa_id: str  # para difundirlo solo a quienes ven esa empresa
-    estilo: dict[str, Any] | None = None
-    actualizado_en: datetime | None = None
-    actualizado_por: str | None = None
+class EstiloEditar(BaseModel):
+    """PUT /api/estilos/biblioteca/{id}: cambia el nombre, el estilo o ambos (lo omitido no cambia)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    nombre: NombreEstilo | None = None
+    estilo: EstiloBus | None = None
+
+    _nombre = field_validator("nombre", mode="before")(_limpiar_nombre)
+
+
+class AsignacionCambio(BaseModel):
+    """PUT /api/estilos/{empresa|bus}/{ref}: qué estilo de la biblioteca usa (null = heredar)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    estilo_id: int | None
+
+
+class EstilosCambiaron(BaseModel):
+    """Aviso en vivo: los estilos cambiaron; el navegador vuelve a pedir GET /api/estilos.
+    `empresas` = a quiénes afecta (None = a todas)."""
+
+    empresas: list[str] | None = None
 
 
 class LiveEnvelope(BaseModel):
-    type: Literal["telemetry", "alert", "security_event", "empresa", "estilo"]
-    data: TelemetryEvent | AlertEvent | SecurityEvent | EmpresaPerfil | EstiloEvento
+    type: Literal["telemetry", "alert", "security_event", "empresa", "estilos"]
+    data: TelemetryEvent | AlertEvent | SecurityEvent | EmpresaPerfil | EstilosCambiaron

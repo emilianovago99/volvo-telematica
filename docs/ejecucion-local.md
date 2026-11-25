@@ -127,10 +127,17 @@ oficial sigue siendo el de `backend-api/config/assignments.json`. Con ☆ cada u
 sí es personal). El color aparece en la bitácora, el ranking, la matriz, las notificaciones y en *Alertas en el
 tiempo → Agrupar por empresa*.
 
-**Estilo del autobús** (botón *Estilo* en el gemelo 3D; técnico y responsable). Editor con vista previa 3D en vivo:
-estilo base (Gatos Negros, Omnibus, Genérico), colores de cada parte, altura de la línea, hasta 3 franjas y escudo.
-Se guarda para todos, para **una unidad** o para **toda la empresa** (la unidad con estilo propio tiene prioridad),
-con historial en `telematica.estilos_historial`. Requiere `make migrar` en una BD local existente (`06_estilos.sql`).
+**Estilos del autobús** (botón *Estilo* en el gemelo 3D). Una **biblioteca** de estilos con nombre (colores, franjas,
+escudo y arte/logo del costado) con vista previa 3D en vivo:
+- **Aplicar** un estilo a una unidad o a toda la empresa (la unidad tiene prioridad; sin estilo se hereda:
+  unidad → empresa → predeterminado). Al **editar** un estilo cambian todas las unidades que lo usan.
+- **Crear**, **renombrar**, **duplicar** y **eliminar** (lógico: quienes lo usaban vuelven a heredar). Los
+  predeterminados (Gatos Negros, Omnibus, Genérico) solo se duplican.
+- **Versiones anteriores** de cada estilo, con *Restaurar*.
+- Técnico: estilos para todas las empresas (o para una) y edita cualquiera. Responsable: los de su empresa (usa
+  los generales sin editarlos). Chofer: solo ve.
+- Tablas `telematica.estilos_biblioteca` (+ historial) y `telematica.estilos.estilo_id`; las personalizaciones
+  anteriores se migran solas a estilos "Estilo de …". En una BD local existente: `make migrar`.
 
 **Permisos** (clic en tu nombre, arriba a la derecha → *Permisos*). En **Por rol**, el técnico decide,
 por empresa, qué paneles ve el responsable y el chofer y si pueden exportar CSV; el responsable decide qué ve el chofer

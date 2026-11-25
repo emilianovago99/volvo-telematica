@@ -77,17 +77,37 @@ export interface EstiloBus {
   arte?: string | null;
 }
 
-/** Estilo guardado de una empresa o unidad (null = hereda). */
-export interface EstiloGuardado {
-  estilo: EstiloBus | null;
+/** Estilo con nombre de la biblioteca (telematica.estilos_biblioteca). */
+export interface EstiloLib {
+  id: number;
+  nombre: string;
+  /** null = para todas las empresas. */
+  empresa_id: string | null;
+  estilo: EstiloBus;
+  /** Dónde se usa: "bus:VOLVO-9800-01", "empresa:tec-laguna"… */
+  en_uso: string[];
+  /** El usuario puede editarlo, renombrarlo y eliminarlo. */
+  gestionable: boolean;
+  creado_por: string;
+  actualizado_por: string;
   actualizado_en: string | null;
-  actualizado_por: string | null;
 }
 
-export interface EstiloEvento extends EstiloGuardado {
-  ambito: "empresa" | "bus";
-  ref: string;
-  empresa_id: string;
+/** GET /api/estilos: biblioteca visible y qué estilo usa cada empresa / unidad (null o ausente = hereda). */
+export interface EstilosDatos {
+  biblioteca: EstiloLib[];
+  asignaciones: { empresas: Record<string, number | null>; buses: Record<string, number | null> };
+}
+
+export interface VersionEstilo {
+  id: number;
+  accion: "crear" | "editar" | "renombrar" | "eliminar" | "restaurar";
+  cambiado_en: string | null;
+  cambiado_por: string;
+  nombre: string;
+  /** Colores de esa versión (sin el arte). */
+  resumen: Partial<EstiloBus>;
+  tiene_arte: boolean;
 }
 
 export type LiveEnvelope =
@@ -95,4 +115,4 @@ export type LiveEnvelope =
   | { type: "alert"; data: AlertEvent }
   | { type: "security_event"; data: SecurityEvent }
   | { type: "empresa"; data: EmpresaPerfil }
-  | { type: "estilo"; data: EstiloEvento };
+  | { type: "estilos"; data: { empresas: string[] | null } };
