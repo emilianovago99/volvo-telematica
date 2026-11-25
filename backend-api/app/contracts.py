@@ -67,6 +67,37 @@ class Sensores(BaseModel):
         return self.model_dump(exclude_none=True)
 
 
+class Vehiculo(BaseModel):
+    """Datos del autobús leídos del FMS Gateway de Volvo (ACEA Bus FMS v4) en modo SOLO ESCUCHA.
+
+    Opcional: una unidad sin conexión al FMS no envía el bloque. Igual que `sensores`, cada dato que el
+    gateway no entregue (o que quedó viejo) se OMITE; `null` y claves fuera de la lista se rechazan.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # Rangos físicos plausibles para un autobús (el dispositivo descarta lo que caiga fuera antes de enviar).
+    velocidad_kmh: Annotated[Number, Field(ge=0, le=200)] | None = None        # CCVS (PGN 65265)
+    motor_rpm: Annotated[Number, Field(ge=0, le=5_000)] | None = None          # EEC1 (PGN 61444)
+    puertas_abiertas: StrictBool | None = None                                # DC1 (PGN 65102)
+    odometro_km: Annotated[Number, Field(ge=0, le=10_000_000)] | None = None   # VDHR (PGN 65217)
+    motor_horas: Annotated[Number, Field(ge=0, le=1_000_000)] | None = None    # HOURS (PGN 65253)
+    temp_exterior_c: Annotated[Number, Field(ge=-50, le=80)] | None = None     # AMB (PGN 65269)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _sin_nulos(cls, data: Any) -> Any:
+        if isinstance(data, dict) and any(v is None for v in data.values()):
+            raise ValueError("un dato no disponible se omite; null no es un valor válido")
+        return data
+
+    @model_validator(mode="after")
+    def _al_menos_uno(self) -> "Vehiculo":
+        if all(getattr(self, name) is None for name in type(self).model_fields):
+            raise ValueError("el bloque vehiculo debe incluir al menos un dato; sin datos se omite")
+        return self
+
+
 class TelemetryMessage(BaseModel):
     """Payload v1 publicado en volvo/buses/{bus_id}/telemetry."""
 
@@ -78,6 +109,14 @@ class TelemetryMessage(BaseModel):
     nonce: Annotated[str, Field(pattern=r"^[0-9a-f]{8,64}$")]
     signature: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     sensores: Sensores
+    vehiculo: Vehiculo | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _vehiculo_sin_null(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "vehiculo" in data and data["vehiculo"] is None:
+            raise ValueError("sin datos del FMS se omite el bloque vehiculo; null no es válido")
+        return data
 
 
 def bus_id_from_topic(topic: str) -> str | None:
@@ -100,6 +139,7 @@ class TelemetryEvent(BaseModel):
     timestamp: datetime
     received_at: datetime
     sensores: Sensores
+    vehiculo: Vehiculo | None = None
 
 
 class AlertEvent(BaseModel):

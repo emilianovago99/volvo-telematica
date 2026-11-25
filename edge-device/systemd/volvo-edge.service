@@ -12,6 +12,8 @@ Environment=EDGE_BUS_ID=VOLVO-9800-01
 # Sensores instalados en esta unidad (catálogo: docs/sensores-configurables.md). Vacío = prototipo.
 Environment=EDGE_SENSORES=ac_temp_c,wc_nivel_pct,wc_puerta_abierta
 Environment=EDGE_BROKER_HOST=telematica.example.com
+# FMS Gateway en solo escucha (docs/conexion-can.md). Vacío = sin FMS. can0 debe estar en listen-only.
+#Environment=EDGE_FMS=can0
 EnvironmentFile=-/etc/volvo-edge/edge.env
 WorkingDirectory=/opt/volvo-edge
 ExecStart=/opt/volvo-edge/.venv/bin/python -m volvo_edge.publisher
@@ -30,7 +32,8 @@ DeviceAllow=/dev/ttyHS1 rw
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# AF_CAN: leer el FMS por SocketCAN; AF_NETLINK: comprobar que la interfaz esté en listen-only.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_CAN AF_NETLINK
 RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes

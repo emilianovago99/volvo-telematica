@@ -16,10 +16,10 @@ from app.security.auth import Principal
 
 RolOtorgable = Literal["responsable", "chofer"]
 
-WIDGETS_FLOTA = ("kpis", "alertas_tiempo", "alertas_tipo", "matriz", "ranking", "bitacora")
-WIDGETS_UNIDAD = ("alertas", "tendencias", "historico", "estadisticas", "cobertura")
+WIDGETS_FLOTA = ("kpis", "alertas_tiempo", "alertas_tipo", "matriz", "ranking", "bitacora", "vida_util")
+WIDGETS_UNIDAD = ("alertas", "tendencias", "historico", "estadisticas", "cobertura", "desgaste")
 # Solo técnicos, nunca otorgables: contienen datos controlados por atacantes o de todas las empresas.
-WIDGETS_TECNICO = ("ciberseguridad", "empresas")
+WIDGETS_TECNICO = ("ciberseguridad", "empresas", "ingenieria")
 
 # Lo que se le PUEDE otorgar a cada rol (el chofer no tiene vista de flota).
 OTORGABLES: dict[str, tuple[str, ...]] = {
@@ -32,6 +32,8 @@ POR_DEFECTO: dict[str, tuple[frozenset[str], bool]] = {
 }
 # Paneles que usan el histórico agregado (GET /api/buses/{id}/resumen).
 WIDGETS_RESUMEN = frozenset({"historico", "estadisticas", "cobertura"})
+# Paneles de vida útil de los sensores (GET /api/vida-util).
+WIDGETS_VIDA_UTIL = frozenset({"vida_util", "desgaste"})
 
 
 @dataclass(frozen=True)

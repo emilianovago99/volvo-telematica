@@ -32,6 +32,13 @@ CREATE TABLE telematica.telemetria (
     wc_agua_pct        NUMERIC(5,2)  CHECK (wc_agua_pct BETWEEN 0 AND 100),
     extintor_presion_ok        BOOLEAN,
     salida_emergencia_abierta  BOOLEAN,
+    -- Datos del autobús desde el FMS Gateway (solo escucha); NULL en unidades sin FMS. Ver migrations/003.
+    veh_velocidad_kmh    NUMERIC(5,2)  CHECK (veh_velocidad_kmh BETWEEN 0 AND 200),
+    veh_motor_rpm        NUMERIC(6,1)  CHECK (veh_motor_rpm BETWEEN 0 AND 5000),
+    veh_puertas_abiertas BOOLEAN,
+    veh_odometro_km      NUMERIC(11,3) CHECK (veh_odometro_km BETWEEN 0 AND 10000000),
+    veh_motor_horas      NUMERIC(10,2) CHECK (veh_motor_horas BETWEEN 0 AND 1000000),
+    veh_temp_exterior_c  NUMERIC(6,3)  CHECK (veh_temp_exterior_c BETWEEN -50 AND 80),
     CONSTRAINT telemetria_bus_seq_uq UNIQUE (bus_id, seq)
 );
 CREATE INDEX telemetria_bus_ts_idx ON telematica.telemetria (bus_id, ts_recepcion DESC);

@@ -72,17 +72,78 @@ class SensorSource(Protocol):
 
 
 class SimulatedSensors:
-    """Fuente simulada para desarrollo sin hardware; genera solo los sensores habilitados."""
+    """Fuente simulada para desarrollo sin hardware; genera solo los sensores habilitados.
 
-    def __init__(self, habilitados: tuple[str, ...] | None = None) -> None:
+    Con estado, para que la vista Ingeniería tenga algo real que medir:
+      - la puerta del WC se abre por ratos; cada uso gasta 1-3 % del tanque de agua limpia, que se recarga
+        al bajar del 15 %;
+      - el A/C se mantiene cerca de 22 °C y de vez en cuando se sale de rango (falla de función);
+      - con `fallas=True` (EDGE_SIM_FALLAS, activado por defecto) mete fallas típicas de los sensores reales:
+        DS18B20 en 85.0 °C (reinicio), saltos de temperatura, sensor que deja de reportar unos segundos y
+        ecos falsos del HC-SR04.
+    """
+
+    def __init__(self, habilitados: tuple[str, ...] | None = None, fallas: bool | None = None) -> None:
         self.habilitados = habilitados if habilitados is not None else sensores_habilitados()
+        self.fallas = fallas if fallas is not None else os.environ.get("EDGE_SIM_FALLAS", "1") != "0"
+        self._ac = 22.0
+        self._ac_falla = 0      # lecturas que le quedan a una excursión del A/C fuera de rango
+        self._nivel = 80.0
+        self._recarga = 0       # lecturas de recarga pendientes
+        self._puerta = 0        # lecturas que le quedan abierta
+        self._consumo = 0.0     # agua por gastar del uso en curso
+        self._sin_ac = 0        # lecturas sin DS18B20
+
+    def _paso(self) -> None:
+        r = random.random  # noqa: S311 (simulación, no criptografía)
+        # Puerta y uso del sanitario
+        if self._puerta > 0:
+            self._puerta -= 1
+        elif r() < 0.004:  # ~60 usos al día
+            self._puerta = random.randint(2, 6)  # noqa: S311
+            self._consumo += random.uniform(1.0, 3.0)  # noqa: S311
+        # Agua: se gasta mientras alguien usa el baño; se recarga en dos pasos al bajar del 15 %
+        if self._recarga > 0:
+            self._nivel = min(95.0, self._nivel + 40)
+            self._recarga -= 1
+        elif self._consumo > 0:
+            gasto = min(self._consumo, random.uniform(0.5, 1.2))  # noqa: S311
+            self._nivel -= gasto
+            self._consumo -= gasto
+        if self._nivel < 15 and self._recarga == 0:
+            self._recarga = 2
+        # A/C: deriva lenta; a veces se sale de rango un minuto
+        if self._ac_falla > 0:
+            self._ac_falla -= 1
+            objetivo = 30.5
+        else:
+            objetivo = 22.0
+            if r() < 0.0004:  # ~7 veces al día
+                self._ac_falla = 12
+        self._ac += (objetivo - self._ac) * 0.3 + random.uniform(-0.15, 0.15)  # noqa: S311
 
     def read(self) -> Lectura:
-        # Valores de simulación (random no criptográfico a propósito).
-        valores: dict[str, float | bool] = {
-            "ac_temp_c": round(random.uniform(19.0, 26.0), 1),  # noqa: S311
-            "wc_nivel_pct": round(random.uniform(10.0, 95.0), 1),  # noqa: S311
-            "wc_puerta_abierta": random.random() < 0.1,  # noqa: S311
+        self._paso()
+        r = random.random  # noqa: S311
+        ac: float | None = round(self._ac, 1)
+        nivel = round(self._nivel, 1)
+        if self.fallas:
+            if self._sin_ac > 0:
+                self._sin_ac -= 1
+                ac = None
+            elif r() < 0.0003:
+                self._sin_ac = random.randint(3, 8)  # noqa: S311
+            elif r() < 0.0004:
+                ac = 85.0          # valor de encendido del DS18B20: se reinició
+            elif r() < 0.0003:
+                ac = round(self._ac + random.choice((-1, 1)) * random.uniform(9, 14), 1)  # noqa: S311
+            if r() < 0.002:
+                eco = random.choice((-1, 1)) * random.uniform(20, 40)  # noqa: S311
+                nivel = round(min(100.0, max(0.0, nivel + eco)), 1)
+        valores: dict[str, float | bool | None] = {
+            "ac_temp_c": ac,
+            "wc_nivel_pct": nivel,
+            "wc_puerta_abierta": self._puerta > 0,
             "luz_interior_lux": float(random.randint(150, 600)),  # noqa: S311
             "cabina_temp_c": round(random.uniform(20.0, 27.0), 1),  # noqa: S311
             "cabina_humedad_pct": round(random.uniform(35.0, 65.0), 1),  # noqa: S311
@@ -91,7 +152,11 @@ class SimulatedSensors:
             "extintor_presion_ok": random.random() > 0.02,  # noqa: S311
             "salida_emergencia_abierta": random.random() < 0.02,  # noqa: S311
         }
-        return Lectura(**{k: v for k, v in valores.items() if k in self.habilitados})
+        lectura = {k: v for k, v in valores.items() if k in self.habilitados and v is not None}
+        if not lectura:  # el único sensor habilitado "falló": se manda igual para no dejar huecos
+            lectura = {k: v for k, v in valores.items() if k in self.habilitados and k != "ac_temp_c"} or {
+                "ac_temp_c": round(self._ac, 1)}
+        return Lectura(**lectura)
 
 
 class McuBridgeSensors:

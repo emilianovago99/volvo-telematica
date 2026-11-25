@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 import asyncpg
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
+from app import vida_util
 from app.alerts.rules import AlertEngine
 from app.api.audit_middleware import audit_request
 from app.api.auth import router as auth_router
@@ -51,10 +52,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                      notificar=app.state.notificaciones.encolar),
         name="mqtt-consumer",
     )
+    # Vida útil de sensores: avisos a Posventa al cruzar el 80 % y el 90 % (app/vida_util.py).
+    vigilancia = asyncio.create_task(
+        vida_util.vigilar(app.state.db, app.state.ws, notificar=app.state.notificaciones.encolar),
+        name="vida-util",
+    ) if app.state.db is not None else None
     try:
         yield
     finally:
-        for tarea in (consumer, despacho):
+        for tarea in (consumer, despacho, *([vigilancia] if vigilancia else [])):
             tarea.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await tarea

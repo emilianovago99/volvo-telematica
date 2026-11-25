@@ -44,6 +44,12 @@ ETIQUETAS: dict[str, str] = {
     "extintor_sin_presion": "Extintor sin presión",
     "salida_emergencia_abierta": "Salida de emergencia abierta",
 }
+# Vida útil de sensores (app/vida_util.py): aviso preventivo (ámbar) y cambio prioritario (rojo).
+_SENSOR_VIDA = {"ac_temp_c": "temperatura del A/C", "wc_nivel_pct": "nivel del sanitario",
+                "wc_puerta_abierta": "puerta del sanitario"}
+for _s, _n in _SENSOR_VIDA.items():
+    ETIQUETAS[f"vida_util_ambar_{_s}"] = f"Programar cambio del sensor de {_n}"
+    ETIQUETAS[f"vida_util_rojo_{_s}"] = f"Cambio prioritario del sensor de {_n}"
 ETIQUETA_GENERICA = "Revisa el estado de la unidad"
 
 TITULO: dict[Severidad, str] = {

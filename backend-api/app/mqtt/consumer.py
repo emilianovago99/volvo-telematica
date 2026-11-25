@@ -87,7 +87,7 @@ async def handle_message(
             type="telemetry",
             data=TelemetryEvent(
                 bus_id=msg.bus_id, seq=msg.seq, timestamp=msg.timestamp,
-                received_at=datetime.now(UTC), sensores=msg.sensores,
+                received_at=datetime.now(UTC), sensores=msg.sensores, vehiculo=msg.vehiculo,
             ),
         )
     )

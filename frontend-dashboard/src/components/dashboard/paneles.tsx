@@ -1,5 +1,7 @@
 // Contenido de cada widget de los paneles "flota" y "unidad" (catálogo en lib/layout.ts).
 import type { LayoutApi } from "../../hooks/useLayout";
+import type { IngenieriaApi } from "../../hooks/useIngenieria";
+import type { VidaUtilApi } from "../../hooks/useVidaUtil";
 import { esHoras, type Horas, type Resumen } from "../../hooks/useResumen";
 import {
   alertasCsv,
@@ -34,6 +36,8 @@ import {
   type UnidadResumen,
 } from "./FleetWidgets";
 import { Conectividad, Estadisticas, Historico, HORAS_OPCIONES, SelectorSensor, sensoresEn } from "./UnitWidgets";
+import { IngenieriaPanel } from "./Ingenieria";
+import { DesgasteUnidad, VidaUtilFlota } from "./VidaUtil";
 import type { WidgetView } from "./WidgetGrid";
 
 const periodoDe = (item: WidgetItem, def: Periodo): Periodo => (esPeriodo(item.config.periodo) ? item.config.periodo : def);
@@ -61,6 +65,12 @@ export interface FlotaCtx {
   /** Permiso de exportar CSV. */
   exportar: boolean;
   seguridad: { events: SecurityEvent[]; aceptados: number; bloqueados?: number };
+  /** Vida útil de los sensores (Posventa). */
+  vida: VidaUtilApi;
+  /** Técnico y responsable registran el cambio de un sensor. */
+  registraCambios: boolean;
+  /** Vista Ingeniería (solo técnico). */
+  ingenieria: IngenieriaApi;
 }
 
 /** Aplica un filtro a la bitácora (mostrándola si estaba oculta) y la lleva a la vista. */
@@ -167,6 +177,46 @@ export function renderFlota(item: WidgetItem, c: FlotaCtx): WidgetView | null {
         ),
       };
     }
+    case "vida_util": {
+      const ids = new Set(c.units.map((u) => u.id));
+      return {
+        meta: <span className="text-xs text-muted">80 % aviso · 90 % cambio</span>,
+        body: (
+          <VidaUtilFlota
+            datos={c.vida.datos.filter((v) => ids.has(v.bus_id))}
+            cargando={c.vida.cargando}
+            error={c.vida.error}
+            empresaDe={c.empresaDe}
+            onOpen={c.onOpen}
+            onReemplazo={c.registraCambios ? c.vida.reemplazar : undefined}
+          />
+        ),
+      };
+    }
+    case "ingenieria": {
+      if (!c.tecnico) return null;
+      const h = item.config.horas === "168" ? "168" : "24";
+      return {
+        action: (
+          <PeriodoToggle
+            value={h}
+            options={[{ id: "24", label: "24 h" }, { id: "168", label: "7 días" }]}
+            onChange={(v) => c.layout.setConfig(item.id, { horas: v })}
+          />
+        ),
+        body: (
+          <IngenieriaPanel
+            data={c.ingenieria.data}
+            cargando={c.ingenieria.cargando}
+            error={c.ingenieria.error}
+            buses={new Set(c.units.map((u) => u.id))}
+            empresaDe={c.empresaDe}
+            onOpen={c.onOpen}
+            now={c.now}
+          />
+        ),
+      };
+    }
     case "ciberseguridad":
       // Solo técnicos y en la vista global: el backend solo envía estos eventos a ese rol.
       if (!c.tecnico || !c.global) return null;
@@ -196,6 +246,8 @@ export interface UnidadCtx {
   resumen: (h: Horas) => { data: Resumen | null; cargando: boolean };
   empresa: string;
   exportar: boolean;
+  vida: VidaUtilApi;
+  registraCambios: boolean;
 }
 
 export function renderUnidad(item: WidgetItem, c: UnidadCtx): WidgetView | null {
@@ -249,6 +301,17 @@ export function renderUnidad(item: WidgetItem, c: UnidadCtx): WidgetView | null 
         body: <Estadisticas resumen={r.data} cargando={r.cargando} />,
       };
     }
+    case "desgaste":
+      return {
+        body: (
+          <DesgasteUnidad
+            datos={c.vida.datos.filter((v) => v.bus_id === c.busId)}
+            cargando={c.vida.cargando}
+            error={c.vida.error}
+            onReemplazo={c.registraCambios ? c.vida.reemplazar : undefined}
+          />
+        ),
+      };
     case "cobertura": {
       const h = horasDe(item);
       const r = c.resumen(h);

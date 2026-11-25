@@ -98,6 +98,13 @@ const TIPO_LABEL: Record<string, string> = {
   wc_agua_baja: "Agua lavabo baja",
   extintor_sin_presion: "Extintor sin presión",
   salida_emergencia_abierta: "Salida de emergencia abierta",
+  // Vida útil (backend-api/app/vida_util.py): aviso preventivo y cambio prioritario.
+  vida_util_ambar_ac_temp_c: "Vida útil · sensor A/C",
+  vida_util_ambar_wc_nivel_pct: "Vida útil · sensor nivel WC",
+  vida_util_ambar_wc_puerta_abierta: "Vida útil · sensor puerta WC",
+  vida_util_rojo_ac_temp_c: "Cambiar sensor A/C",
+  vida_util_rojo_wc_nivel_pct: "Cambiar sensor nivel WC",
+  vida_util_rojo_wc_puerta_abierta: "Cambiar sensor puerta WC",
 };
 export const tipoLabel = (t: string) => TIPO_LABEL[t] ?? t;
 

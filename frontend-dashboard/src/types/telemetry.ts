@@ -116,3 +116,65 @@ export type LiveEnvelope =
   | { type: "security_event"; data: SecurityEvent }
   | { type: "empresa"; data: EmpresaPerfil }
   | { type: "estilos"; data: { empresas: string[] | null } };
+
+/** Vida útil de un sensor instalado (GET /api/vida-util; backend-api/app/vida_util.py). */
+export type EstadoVida = "verde" | "ambar" | "rojo";
+export interface VidaUtil {
+  id: number;
+  bus_id: string;
+  sensor: string;
+  nombre: string;
+  modelo: string;
+  unidad: "horas" | "lecturas" | "ciclos";
+  vida_nominal: number;
+  uso: number;
+  pct: number;
+  estado: EstadoVida;
+  /** Uso por día de la unidad (últimos 7 días); null si aún no hay datos suficientes. */
+  ritmo_dia: number | null;
+  dias_restantes: number | null;
+  /** Fecha estimada en que llega al 100 % (YYYY-MM-DD). */
+  fecha_estimada: string | null;
+  instalado_en: string;
+}
+
+/** Vista Ingeniería (GET /api/ingenieria; backend-api/app/ingenieria.py). */
+export interface UsoUnidad {
+  bus_id: string;
+  aperturas: number;
+  agua_l: number;
+  recargas: number;
+  km: number | null;
+  horas_motor: number | null;
+  fallas: number;
+}
+export interface FallaResumen {
+  bus_id: string;
+  sensor: string;
+  nombre: string;
+  modelo: string;
+  tipo: string;
+  como: string;
+  veces: number;
+  cada_horas: number;
+  duracion_s: number;
+  ultima: string;
+  causa: string;
+}
+export interface FallaFuncion {
+  bus_id: string;
+  tipo: string;
+  como: string;
+  veces: number;
+  cada_horas: number;
+}
+export interface Ingenieria {
+  desde: string;
+  hasta: string;
+  bucket_s: number;
+  tanque_l: number;
+  unidades: UsoUnidad[];
+  serie: { t: string; aperturas: number; agua_l: number }[];
+  fallas: FallaResumen[];
+  funcion: FallaFuncion[];
+}

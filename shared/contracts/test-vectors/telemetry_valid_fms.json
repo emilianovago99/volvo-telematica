@@ -1,0 +1,25 @@
+{
+  "_comentario": "Vector con el bloque opcional vehiculo (FMS Gateway). La clave es SOLO para tests; nunca usarla en un dispositivo.",
+  "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "canonical": "{\"bus_id\":\"VOLVO-9800-01\",\"nonce\":\"a1b2c3d4\",\"sensores\":{\"ac_temp_c\":22.0,\"wc_nivel_pct\":64.5,\"wc_puerta_abierta\":true},\"seq\":1,\"timestamp\":\"2026-11-23T23:30:00Z\",\"vehiculo\":{\"motor_horas\":12345.6,\"motor_rpm\":1500.0,\"odometro_km\":184250.5,\"puertas_abiertas\":false,\"temp_exterior_c\":25.0,\"velocidad_kmh\":50.0}}",
+  "message": {
+    "bus_id": "VOLVO-9800-01",
+    "seq": 1,
+    "timestamp": "2026-11-23T23:30:00Z",
+    "nonce": "a1b2c3d4",
+    "sensores": {
+      "ac_temp_c": 22.0,
+      "wc_nivel_pct": 64.5,
+      "wc_puerta_abierta": true
+    },
+    "vehiculo": {
+      "velocidad_kmh": 50.0,
+      "motor_rpm": 1500.0,
+      "puertas_abiertas": false,
+      "odometro_km": 184250.5,
+      "motor_horas": 12345.6,
+      "temp_exterior_c": 25.0
+    },
+    "signature": "88a452233b830c524e7ef3def43ccacfef2ff6d5b45b7208f0f790f299cf1171"
+  }
+}

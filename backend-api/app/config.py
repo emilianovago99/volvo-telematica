@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     session_lifetime_s: int = 900
     # Servicio de envío de notificaciones push (única salida a internet; red_notificaciones).
     notifier_url: str = "http://notifier:8080"
+    # Capacidad del tanque de agua limpia del sanitario (L): escala el % que mide el HC-SR04 (Ingeniería).
+    tanque_agua_l: float = 200.0
     # Destinatarios de las alertas críticas por correo, separados por coma (APP_CORREO_ALERTAS). Vacío = sin
     # correo. Se configura en el .env del servidor, nunca en el repo (son direcciones reales).
     correo_alertas: str = ""

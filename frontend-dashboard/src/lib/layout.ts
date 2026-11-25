@@ -62,6 +62,10 @@ export const WIDGETS: WidgetDef[] = [
     roles: GESTION, ancho: "tercio", config: { periodo: "7d" } },
   { id: "bitacora", vista: "flota", titulo: "Bitácora de alertas", descripcion: "Todas las alertas con filtros y exportación",
     roles: GESTION, ancho: "completo" },
+  { id: "vida_util", vista: "flota", titulo: "Vida útil de sensores", descripcion: "Posventa: qué sensor cambiar y cuándo",
+    roles: GESTION, ancho: "completo" },
+  { id: "ingenieria", vista: "flota", titulo: "Ingeniería: fallas y uso", descripcion: "Qué falló, cómo, cada cuánto y por qué; aperturas y agua",
+    roles: ["tecnico"], ancho: "completo", config: { horas: "24" } },
   { id: "ciberseguridad", vista: "flota", titulo: "Ciberseguridad", descripcion: "Mensajes rechazados por el servidor",
     roles: ["tecnico"], ancho: "completo" },
   // ---------------------------------------------------------------- Unidad
@@ -73,6 +77,8 @@ export const WIDGETS: WidgetDef[] = [
     roles: TODOS, ancho: "completo", config: { sensor: "", horas: "24" } },
   { id: "estadisticas", vista: "unidad", titulo: "Estadísticas por sensor", descripcion: "Mínimo, promedio, máximo y tiempo fuera de rango",
     roles: TODOS, ancho: "dos_tercios", config: { horas: "24" } },
+  { id: "desgaste", vista: "unidad", titulo: "Vida útil", descripcion: "Desgaste de cada sensor de la unidad",
+    roles: TODOS, ancho: "tercio" },
   { id: "cobertura", vista: "unidad", titulo: "Conectividad", descripcion: "Lecturas recibidas y huecos sin datos",
     roles: TODOS, ancho: "tercio", config: { horas: "24" } },
 ];

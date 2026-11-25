@@ -5,26 +5,46 @@ Escrituras con el pool `writer` (telemetry_writer: solo INSERT) y lecturas con e
 """
 
 import json
+import logging
 from collections.abc import Iterable
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from app.contracts import AlertEvent, SecurityEvent, Sensores, TelemetryMessage
+import asyncpg
+
+from app.contracts import AlertEvent, SecurityEvent, Sensores, TelemetryMessage, Vehiculo
 from app.db.audit import AuditEvent, insert_audit
 from app.db.pool import Database
 
+logger = logging.getLogger(__name__)
+
 SENSOR_COLUMNS: tuple[str, ...] = tuple(Sensores.model_fields)
 _SENSOR_SQL = ", ".join(SENSOR_COLUMNS)
+#: Datos del FMS Gateway: columnas veh_<campo> (database/migrations/003_vehiculo_fms.sql).
+VEHICULO_FIELDS: tuple[str, ...] = tuple(Vehiculo.model_fields)
+_VEHICULO_SQL = ", ".join(f"veh_{c}" for c in VEHICULO_FIELDS)
 
 
 async def insert_telemetry(db: Database, msg: TelemetryMessage) -> None:
     """INSERT en telematica.telemetria. UNIQUE(bus_id, seq) rechaza duplicados (asyncpg.UniqueViolationError)
     y la FK a telematica.buses rechaza unidades no registradas (asyncpg.ForeignKeyViolationError)."""
     values = [_db_value(getattr(msg.sensores, c)) for c in SENSOR_COLUMNS]
-    placeholders = ", ".join(f"${i}" for i in range(5, 5 + len(SENSOR_COLUMNS)))
+    if msg.vehiculo is not None:
+        try:
+            await _insert(db, msg, _SENSOR_SQL + ", " + _VEHICULO_SQL,
+                          values + [_db_value(getattr(msg.vehiculo, c)) for c in VEHICULO_FIELDS])
+            return
+        except asyncpg.UndefinedColumnError:
+            # BD sin la migración 003: se guarda la lectura de sensores y se pierde solo el bloque del FMS.
+            logger.warning("Falta database/migrations/003_vehiculo_fms.sql; se omiten los datos del FMS")
+    await _insert(db, msg, _SENSOR_SQL, values)
+
+
+async def _insert(db: Database, msg: TelemetryMessage, columnas: str, values: list[Any]) -> None:
+    placeholders = ", ".join(f"${i}" for i in range(5, 5 + len(values)))
     await db.writer.execute(
-        f"INSERT INTO telematica.telemetria (bus_id, seq, ts_dispositivo, nonce, {_SENSOR_SQL}) "  # noqa: S608
+        f"INSERT INTO telematica.telemetria (bus_id, seq, ts_dispositivo, nonce, {columnas}) "  # noqa: S608
         f"VALUES ($1, $2, $3, $4, {placeholders})",
         msg.bus_id, msg.seq, msg.timestamp, msg.nonce, *values,
     )
@@ -543,3 +563,109 @@ async def version_estilo(db: Database, estilo_id: int, version_id: int) -> dict[
         version_id, estilo_id,
     )
     return {"nombre": r["nombre"], "estilo": _jsonb(r["estilo"])} if r else None
+
+
+# ---------------------------------------------------------------- Vida útil de sensores (Posventa)
+
+# Uso medido desde la telemetría a partir de la instalación del sensor, y ritmo de uso de la UNIDAD en los
+# últimos 7 días (sobre el tiempo con datos; independiente de cuándo se instaló el sensor):
+#   horas    -> minutos distintos con lectura del sensor / 60
+#   lecturas -> mensajes que traen el sensor
+#   ciclos   -> transiciones cerrado -> abierto
+_USO_SQL = """
+WITH c AS (
+    SELECT id, bus_id, sensor, modelo, unidad, vida_nominal, uso_inicial, instalado_en
+      FROM telematica.componentes
+     WHERE retirado_en IS NULL AND ($1::text[] IS NULL OR bus_id = ANY($1))
+),
+t AS (
+    SELECT bus_id, seq, ts_recepcion, ac_temp_c, wc_nivel_pct,
+           wc_puerta_abierta AND NOT coalesce(lag(wc_puerta_abierta) OVER w, true) AS apertura
+      FROM telematica.telemetria
+     WHERE bus_id IN (SELECT bus_id FROM c)
+    WINDOW w AS (PARTITION BY bus_id ORDER BY seq)
+),
+j AS (
+    SELECT c.id, c.unidad, t.ts_recepcion AS ts, t.ac_temp_c IS NOT NULL AS ac,
+           t.wc_nivel_pct IS NOT NULL AS nivel, coalesce(t.apertura, false) AS apertura,
+           t.ts_recepcion >= c.instalado_en AS inst,
+           t.ts_recepcion >= now() - interval '7 days' AS rec
+      FROM c LEFT JOIN t ON t.bus_id = c.bus_id
+),
+u AS (
+    SELECT id,
+           CASE min(unidad)
+             WHEN 'horas' THEN count(DISTINCT date_trunc('minute', ts)) FILTER (WHERE ac AND inst) / 60.0
+             WHEN 'lecturas' THEN count(*) FILTER (WHERE nivel AND inst)
+             ELSE count(*) FILTER (WHERE apertura AND inst)
+           END AS uso_medido,
+           CASE min(unidad)
+             WHEN 'horas' THEN count(DISTINCT date_trunc('minute', ts)) FILTER (WHERE ac AND rec) / 60.0
+             WHEN 'lecturas' THEN count(*) FILTER (WHERE nivel AND rec)
+             ELSE count(*) FILTER (WHERE apertura AND rec)
+           END AS uso_ventana,
+           extract(epoch FROM now() - min(ts) FILTER (WHERE rec)) / 86400 AS dias_ventana
+      FROM j
+     GROUP BY id
+)
+SELECT c.id, c.bus_id, c.sensor, c.modelo, c.unidad, c.vida_nominal, c.uso_inicial, c.instalado_en,
+       u.uso_medido, u.uso_ventana, u.dias_ventana,
+       (SELECT max(seq) FROM telematica.telemetria tl WHERE tl.bus_id = c.bus_id) AS ultimo_seq,
+       (SELECT array_agg(DISTINCT a.tipo) FROM telematica.alertas a
+         WHERE a.bus_id = c.bus_id AND a.creada_en >= c.instalado_en
+           AND a.tipo IN ('vida_util_ambar_' || c.sensor, 'vida_util_rojo_' || c.sensor)) AS avisos
+  FROM c JOIN u USING (id)
+ ORDER BY c.bus_id, c.sensor
+"""
+
+
+async def vida_util(db: Database, bus_ids: Iterable[str] | None) -> list[dict[str, Any]]:
+    """Componentes activos con su uso medido. `bus_ids=None` = todas las unidades (tarea de fondo)."""
+    ids = None if bus_ids is None else list(bus_ids)
+    return [dict(r) for r in await db.reader.fetch(_USO_SQL, ids)]
+
+
+async def reemplazar_componente(
+    db: Database, bus_id: str, sensor: str, modelo: str, unidad: str, vida_nominal: float, usuario: str,
+    auditoria: AuditEvent,
+) -> int | None:
+    """Registra el cambio de un sensor: retira el activo y da de alta uno nuevo con uso 0.
+    Devuelve el id nuevo, o None si la unidad no tenía ese sensor registrado."""
+    async with db.writer.acquire() as con, con.transaction():
+        anterior = await con.fetchval(
+            "UPDATE telematica.componentes SET retirado_en = now() "
+            "WHERE bus_id = $1 AND sensor = $2 AND retirado_en IS NULL RETURNING id",
+            bus_id, sensor,
+        )
+        if anterior is None:
+            return None
+        nuevo = await con.fetchval(
+            "INSERT INTO telematica.componentes "
+            "(bus_id, sensor, modelo, unidad, vida_nominal, registrado_por) "
+            "VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+            bus_id, sensor, modelo, unidad, vida_nominal, usuario,
+        )
+        auditoria.detalle.update({"bus_id": bus_id, "sensor": sensor, "retirado": anterior, "nuevo": nuevo})
+        await insert_audit(con, auditoria)
+    return nuevo
+
+
+# ---------------------------------------------------------------- Vista Ingeniería
+
+_ING_COLS = "bus_id, seq, ts_recepcion, ac_temp_c, wc_nivel_pct, wc_puerta_abierta"
+_ING_VEH = ", veh_velocidad_kmh, veh_motor_rpm, veh_odometro_km, veh_motor_horas"
+
+
+async def lecturas_ingenieria(db: Database, bus_ids: Iterable[str], desde: datetime) -> dict[str, list[dict]]:
+    """Lecturas del periodo por unidad, en orden de secuencia (con los datos del FMS si la BD los tiene)."""
+    ids = list(bus_ids)
+    sql = ("SELECT {cols} FROM telematica.telemetria WHERE bus_id = ANY($1::text[]) AND ts_recepcion >= $2 "
+           "ORDER BY bus_id, seq")
+    try:
+        rows = await db.reader.fetch(sql.format(cols=_ING_COLS + _ING_VEH), ids, desde)
+    except asyncpg.UndefinedColumnError:  # BD sin la migración 003 (FMS)
+        rows = await db.reader.fetch(sql.format(cols=_ING_COLS), ids, desde)
+    out: dict[str, list[dict]] = {b: [] for b in ids}
+    for r in rows:
+        out[r["bus_id"]].append(dict(r))
+    return out

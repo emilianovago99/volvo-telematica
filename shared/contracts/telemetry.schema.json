@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://volvo-telematica.local/contracts/telemetry/v1",
-  "title": "TelemetryMessage v1.1",
+  "title": "TelemetryMessage v1.2",
   "description": "Mensaje publicado por el Arduino UNO Q (Debian) en volvo/buses/{bus_id}/telemetry vía MQTTS.",
   "type": "object",
   "additionalProperties": false,
@@ -28,6 +28,20 @@
         "wc_agua_pct":               { "type": "number",  "minimum": 0,   "maximum": 100,    "description": "Nivel del tanque de agua limpia del lavabo (%)." },
         "extintor_presion_ok":       { "type": "boolean",                                    "description": "Manómetro del extintor en zona verde." },
         "salida_emergencia_abierta": { "type": "boolean",                                    "description": "Escotilla o salida de emergencia abierta." }
+      }
+    },
+    "vehiculo": {
+      "type": "object",
+      "description": "OPCIONAL. Datos del autobús leídos del FMS Gateway de Volvo (ACEA Bus FMS v4) en modo solo escucha. Sin FMS se omite el bloque completo (null no es válido); un dato no disponible o viejo se omite. Mínimo uno.",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "velocidad_kmh":    { "type": "number",  "minimum": 0,   "maximum": 200,      "description": "Velocidad del vehículo (CCVS, PGN 65265)." },
+        "motor_rpm":        { "type": "number",  "minimum": 0,   "maximum": 5000,     "description": "Régimen del motor (EEC1, PGN 61444)." },
+        "puertas_abiertas": { "type": "boolean",                                      "description": "Al menos una puerta de pasajeros abierta (DC1, PGN 65102)." },
+        "odometro_km":      { "type": "number",  "minimum": 0,   "maximum": 10000000, "description": "Distancia total (VDHR, PGN 65217)." },
+        "motor_horas":      { "type": "number",  "minimum": 0,   "maximum": 1000000,  "description": "Horas totales de motor (HOURS, PGN 65253)." },
+        "temp_exterior_c":  { "type": "number",  "minimum": -50, "maximum": 80,       "description": "Temperatura del aire exterior (AMB, PGN 65269)." }
       }
     }
   }

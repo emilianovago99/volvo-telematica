@@ -42,8 +42,14 @@ que tiene instalados (mínimo uno) y un sensor ausente se **omite** (`null` no e
 [`docs/sensores-configurables.md`](../../docs/sensores-configurables.md). Vectores de prueba:
 `test-vectors/telemetry_valid.json` (4 sensores) y `test-vectors/telemetry_valid_prototipo.json` (3 sensores).
 
+**Datos del autobús (v1.2, opcional):** el bloque `vehiculo` lleva lo que la unidad lee del **FMS Gateway** de
+Volvo en modo solo escucha: `velocidad_kmh`, `motor_rpm`, `puertas_abiertas`, `odometro_km`, `motor_horas` y
+`temp_exterior_c`. Sin FMS se omite el bloque completo; un dato no disponible o viejo (> 10 s) se omite. Igual que
+en `sensores`, `null`, claves fuera de la lista y bloques vacíos se rechazan. La firma HMAC cubre el bloque.
+Vector de prueba: `test-vectors/telemetry_valid_fms.json`. Detalle: [`docs/conexion-can.md`](../../docs/conexion-can.md).
+
 **Minimización de datos:** no se admiten campos adicionales (`additionalProperties: false`). No hay ubicación GPS,
-identificadores de conductor/pasajeros ni datos del bus CAN.
+identificadores de conductor/pasajeros, VIN ni tramas CAN crudas: del FMS solo viajan los 6 datos ya decodificados.
 
 ## 3. Firma HMAC-SHA256 (forma canónica)
 

@@ -15,6 +15,8 @@ import { useDemoTelemetry } from "./hooks/useDemoTelemetry";
 import { useEstilos } from "./hooks/useEstilos";
 import { useLayout } from "./hooks/useLayout";
 import { useResumen, type Horas } from "./hooks/useResumen";
+import { useIngenieria } from "./hooks/useIngenieria";
+import { useVidaUtil } from "./hooks/useVidaUtil";
 import { useLiveTelemetry } from "./hooks/useLiveTelemetry";
 import { useNow } from "./hooks/useNow";
 import { useDemoSession, useSession, type Empresa, type SessionStatus, type SignedOutReason, type User } from "./hooks/useSession";
@@ -176,6 +178,25 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   const r3 = useResumen(horasPedidas[2] ? busId : undefined, horasPedidas[2] ?? 24, local);
   const resumenPor = (h: Horas) => [r1, r2, r3][horasPedidas.indexOf(h)] ?? { data: null, cargando: true };
   const stale = units.find((u) => u.id === busId)?.stale ?? false;
+  // Vida útil de sensores (Posventa): solo se consulta si algún panel que la usa está visible.
+  const vidaActiva =
+    panelFlota.items.some((i) => i.id === "vida_util" && i.visible) || panelUnidad.items.some((i) => i.id === "desgaste" && i.visible);
+  const avisoVida = alerts.find((a) => a.tipo.startsWith("vida_util_"));
+  const vidaApi = useVidaUtil(
+    remoto,
+    vidaActiva,
+    avisoVida && `${avisoVida.bus_id}#${avisoVida.tipo}#${avisoVida.creada_en}`,
+    useMemo(() => [...new Set([...flota.flatMap((f) => f.units.map((u) => u.id)), ...units.map((u) => u.id)])].sort(), [flota, units]),
+  );
+  const registraCambios = user.role === "tecnico" || user.role === "responsable";
+  // Vista Ingeniería (técnico): se analiza en el servidor solo si el panel está visible.
+  const panelIng = panelFlota.items.find((i) => i.id === "ingenieria" && i.visible);
+  const ingenieriaApi = useIngenieria(
+    remoto,
+    tecnico && !!panelIng,
+    panelIng?.config.horas === "168" ? 168 : 24,
+    useMemo(() => [...new Set(flota.flatMap((f) => f.units.map((u) => u.id)))].sort(), [flota]),
+  );
   // Un único aviso para lectores de pantalla con la alerta más reciente (no un live region por fila).
   const ultimaAlerta = alerts[0];
 
@@ -369,6 +390,8 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
                   resumen: resumenPor,
                   exportar: puedeExportar,
                   empresa: empresaDe(busId)?.nombre ?? "",
+                  vida: vidaApi,
+                  registraCambios,
                 })
               }
             />
@@ -406,6 +429,9 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
                 onOpenEmpresa: (id) => irA(id),
                 exportar: puedeExportar,
                 seguridad: { events: securityEvents, aceptados: accepted, bloqueados: blocked },
+                vida: vidaApi,
+                registraCambios,
+                ingenieria: ingenieriaApi,
               })
             }
           />

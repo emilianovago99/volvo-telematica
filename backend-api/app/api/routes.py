@@ -12,6 +12,8 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from app import ingenieria
+from app import vida_util as vu
 from app.contracts import (
     AsignacionCambio,
     EmpresaPerfil,
@@ -597,3 +599,74 @@ async def asignar_estilo(
     request.state.audit_saved = True
     await _avisar(request, empresa_id)
     return r
+
+
+# ---------------------------------------------------------------- Vida útil de sensores (Posventa)
+
+SIN_MIGRAR_VIDA = "La base de datos no tiene la tabla de componentes: aplica las migraciones (make migrar)."
+
+
+@router.get("/vida-util")
+async def vida_util(user: User, db: Db, bus_id: str | None = None) -> list[dict]:
+    """Vida útil de cada sensor instalado en las unidades visibles, con su semáforo y fecha estimada."""
+    if bus_id is not None and bus_id not in user.buses:
+        raise HTTPException(status_code=404, detail="Unidad no encontrada")
+    if not (permisos.WIDGETS_VIDA_UTIL & (await permisos.efectivos(db, user)).widgets):
+        raise HTTPException(status_code=403, detail="Sin permiso para ver la vida útil")
+    try:
+        filas = await repository.vida_util(db, [bus_id] if bus_id else sorted(user.buses))
+    except asyncpg.UndefinedTableError:
+        logger.error("Falta la tabla de componentes: ejecutar database/init/09_vida_util.sql")
+        raise HTTPException(status_code=503, detail=SIN_MIGRAR_VIDA) from None
+    ahora = datetime.now(UTC)
+    return [vu.calcular(f, ahora) for f in filas]
+
+
+@router.post("/vida-util/{bus_id}/{sensor}/reemplazo", status_code=201)
+async def registrar_reemplazo(bus_id: str, sensor: str, request: Request, user: User, db: Db) -> dict:
+    """Registra que se cambió el sensor en el servicio: el contador vuelve a 0 y se guarda el historial."""
+    _origen_valido(request)
+    if user.role not in ("tecnico", "responsable"):
+        raise HTTPException(status_code=403, detail="Solo técnicos y responsables registran cambios")
+    if bus_id not in user.buses:
+        raise HTTPException(status_code=404, detail="Unidad no encontrada")
+    cat = vu.CATALOGO.get(sensor)
+    if cat is None:
+        raise HTTPException(status_code=404, detail="Sensor sin vida útil registrada")
+    try:
+        nuevo = await repository.reemplazar_componente(
+            db, bus_id, sensor, cat.modelo, cat.unidad, cat.vida_nominal, user.username,
+            request.state.audit_event,
+        )
+    except asyncpg.UndefinedTableError:
+        raise HTTPException(status_code=503, detail=SIN_MIGRAR_VIDA) from None
+    if nuevo is None:
+        raise HTTPException(status_code=404, detail="La unidad no tiene ese sensor registrado")
+    request.state.audit_saved = True
+    logger.info("Reemplazo de %s en %s registrado por %s", sensor, bus_id, user.username)
+    return {"id": nuevo, "bus_id": bus_id, "sensor": sensor}
+
+
+# ---------------------------------------------------------------- Ingeniería (técnico)
+
+ING_HORAS = {24: 3600, 168: 86400}  # periodo -> tamaño de la cubeta de la serie
+
+
+@router.get("/ingenieria")
+async def vista_ingenieria(
+    request: Request, user: User, db: Db, horas: Annotated[int, Query()] = 24, bus_id: str | None = None,
+) -> dict:
+    """Qué falló, cómo, cada cuánto y por qué, y el uso de cada componente (solo técnicos)."""
+    if user.role != "tecnico":
+        raise HTTPException(status_code=403, detail="Solo el equipo de Ingeniería (técnico)")
+    if horas not in ING_HORAS:
+        raise HTTPException(status_code=422, detail=f"horas debe ser uno de {sorted(ING_HORAS)}")
+    if bus_id is not None and bus_id not in user.buses:
+        raise HTTPException(status_code=404, detail="Unidad no encontrada")
+    buses = [bus_id] if bus_id else sorted(user.buses)
+    hasta = datetime.now(UTC)
+    desde = hasta - timedelta(hours=horas)
+    filas = await repository.lecturas_ingenieria(db, buses, desde)
+    alertas = await repository.recent_alerts(db, buses, desde, 5000)
+    tanque = request.app.state.auth.settings.tanque_agua_l
+    return ingenieria.analizar(filas, alertas, desde, hasta, ING_HORAS[horas], tanque)

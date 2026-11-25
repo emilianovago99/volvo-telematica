@@ -1,7 +1,7 @@
 // Validación en tiempo de ejecución de lo que llega del servidor (/ws/live y /api).
 // No se confía ciegamente en el JSON: un mensaje con forma inesperada se descarta en lugar de
 // romper la interfaz. Espejo de backend-api/app/contracts.py; sin dependencias externas a propósito.
-import type { AlertEvent, EmpresaPerfil, EstiloBus, EstiloLib, EstilosDatos, VersionEstilo, LiveEnvelope, SecurityEvent, Sensores, Severidad, TelemetryEvent } from "../types/telemetry";
+import type { AlertEvent, EmpresaPerfil, EstiloBus, EstiloLib, EstilosDatos, VersionEstilo, LiveEnvelope, SecurityEvent, Sensores, Severidad, TelemetryEvent, VidaUtil } from "../types/telemetry";
 import { SENSORS } from "./sensors";
 
 type Obj = Record<string, unknown>;
@@ -189,4 +189,25 @@ export function parseEnvelope(raw: unknown): LiveEnvelope | null {
 /** Lista de la API: se conservan solo los elementos válidos. */
 export function parseList<T>(v: unknown, parse: (x: unknown) => T | null): T[] {
   return Array.isArray(v) ? v.map(parse).filter((x): x is T => x !== null) : [];
+}
+
+const UNIDADES_VIDA: readonly VidaUtil["unidad"][] = ["horas", "lecturas", "ciclos"];
+const ESTADOS_VIDA: readonly VidaUtil["estado"][] = ["verde", "ambar", "rojo"];
+const numONull = (v: unknown) => (v === null || v === undefined ? null : isNum(v) ? v : undefined);
+
+/** Fila de GET /api/vida-util. */
+export function parseVidaUtil(v: unknown): VidaUtil | null {
+  if (!isObj(v) || !isNum(v.id) || !isStr(v.bus_id) || !isStr(v.sensor) || !isStr(v.nombre) || !isStr(v.modelo)) return null;
+  if (!UNIDADES_VIDA.includes(v.unidad as VidaUtil["unidad"]) || !ESTADOS_VIDA.includes(v.estado as VidaUtil["estado"])) return null;
+  if (!isNum(v.vida_nominal) || !isNum(v.uso) || !isNum(v.pct) || !isFecha(v.instalado_en)) return null;
+  const ritmo = numONull(v.ritmo_dia);
+  const dias = numONull(v.dias_restantes);
+  if (ritmo === undefined || dias === undefined) return null;
+  const fecha = isStr(v.fecha_estimada) && /^\d{4}-\d{2}-\d{2}$/.test(v.fecha_estimada) ? v.fecha_estimada : null;
+  return {
+    id: v.id, bus_id: v.bus_id, sensor: v.sensor, nombre: v.nombre, modelo: v.modelo,
+    unidad: v.unidad as VidaUtil["unidad"], vida_nominal: v.vida_nominal, uso: v.uso, pct: v.pct,
+    estado: v.estado as VidaUtil["estado"], ritmo_dia: ritmo, dias_restantes: dias, fecha_estimada: fecha,
+    instalado_en: v.instalado_en,
+  };
 }
