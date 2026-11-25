@@ -56,6 +56,9 @@ class ConnectionManager:
             elif event.type == "empresa":
                 if not any(e.id == event.data.id for e in session.principal.empresas):
                     continue
+            elif event.type == "estilo":
+                if not any(e.id == event.data.empresa_id for e in session.principal.empresas):
+                    continue
             elif event.data.bus_id not in session.principal.buses:
                 continue
             try:

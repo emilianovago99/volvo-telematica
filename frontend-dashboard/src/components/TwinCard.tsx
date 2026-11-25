@@ -24,6 +24,7 @@ export function TwinCard({
   librea,
   lectura,
   stale = false,
+  onEstilo,
 }: {
   busId?: string;
   sensores?: Sensores;
@@ -33,6 +34,8 @@ export function TwinCard({
   /** Última lectura (seq y hora de recepción): anima el envío de datos en la vista "Instalación". */
   lectura?: { seq: number; recibida: string };
   stale?: boolean;
+  /** Abre el editor de estilo (solo si el usuario puede editarlo). */
+  onEstilo?: () => void;
 }) {
   const [view, setView] = useState<TwinView>("exterior");
   const [rotate, setRotate] = useState(true);
@@ -120,6 +123,15 @@ export function TwinCard({
               </button>
             ))}
           </div>
+          {onEstilo && (
+            <button
+              onClick={onEstilo}
+              title="Colores y estilo del autobús"
+              className="min-h-10 rounded-lg bg-surface/90 px-3 text-sm font-medium text-ink shadow-sm transition-colors duration-200 hover:bg-surface"
+            >
+              Estilo
+            </button>
+          )}
           {puedeGirar && (
             <button
               aria-pressed={rotate}

@@ -1,3 +1,5 @@
+import type { EstiloBus, EstiloGuardado } from "../types/telemetry";
+
 // Configuración visual de la flota: modelo de cada autobús y librea de cada empresa.
 //
 // El modelo de cada unidad viene de la BD (telematica.buses.modelo, vía GET /api/buses). MODELO_POR_BUS
@@ -61,6 +63,8 @@ export interface Librea {
   letrero: string; // color del letrero de ruta (emisivo)
   rotulacion: string; // color de la rotulación VOLVO
   escudo?: "gatos-negros";
+  /** Arte del costado (PNG en data URL), sobre la pintura. */
+  arte?: string;
 }
 
 export const LIBREAS: Record<LibreaId, Librea> = {
@@ -114,3 +118,63 @@ const LIBREA_POR_EMPRESA: Record<string, LibreaId> = {
 
 export const libreaDe = (empresaId: string | undefined): Librea =>
   LIBREAS[(empresaId && LIBREA_POR_EMPRESA[empresaId]) || "generica"];
+
+// ---------------------------------------------------------------- Estilos personalizados (servidor)
+// Los estilos guardados (telematica.estilos) se aplican así: unidad → su empresa → estilo predeterminado.
+
+/** Estilo editable a partir de una librea predefinida (punto de partida del editor). */
+export function libreaAEstilo(l: Librea): EstiloBus {
+  return {
+    base: l.id,
+    alta: l.alta,
+    baja: l.baja,
+    linea: l.linea.color,
+    linea_altura: l.linea.altura,
+    franjas: l.franjas ?? [],
+    trim: l.trim,
+    aire: l.aire,
+    letrero: l.letrero,
+    rotulacion: l.rotulacion,
+    escudo: l.escudo === "gatos-negros",
+    arte: l.arte ?? null,
+  };
+}
+
+/** Librea para el 3D: los colores del estilo sobre su base (que aporta vidrios y rines). */
+export function estiloALibrea(e: EstiloBus): Librea {
+  const base = LIBREAS[e.base] ?? LIBREAS.generica;
+  return {
+    ...base,
+    alta: e.alta,
+    baja: e.baja,
+    linea: { color: e.linea, altura: e.linea_altura },
+    franjas: e.franjas.length ? e.franjas : undefined,
+    trim: e.trim,
+    aire: e.aire,
+    letrero: e.letrero,
+    rotulacion: e.rotulacion,
+    escudo: e.escudo ? "gatos-negros" : undefined,
+    arte: e.arte ?? undefined,
+  };
+}
+
+export interface EstilosFlota {
+  empresas: Record<string, EstiloGuardado>;
+  buses: Record<string, EstiloGuardado>;
+}
+
+/** Estilo efectivo de una unidad y de dónde viene. */
+export function estiloEfectivo(
+  estilos: EstilosFlota,
+  empresaId: string | undefined,
+  busId: string | undefined,
+): { estilo: EstiloBus; origen: "unidad" | "empresa" | "predeterminado" } {
+  const propio = busId ? estilos.buses[busId]?.estilo : null;
+  if (propio) return { estilo: propio, origen: "unidad" };
+  const deEmpresa = empresaId ? estilos.empresas[empresaId]?.estilo : null;
+  if (deEmpresa) return { estilo: deEmpresa, origen: "empresa" };
+  return { estilo: libreaAEstilo(libreaDe(empresaId)), origen: "predeterminado" };
+}
+
+export const libreaPara = (estilos: EstilosFlota, empresaId: string | undefined, busId: string | undefined): Librea =>
+  estiloALibrea(estiloEfectivo(estilos, empresaId, busId).estilo);

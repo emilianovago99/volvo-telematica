@@ -362,3 +362,51 @@ async def guardar_permisos_vista(
         auditoria.detalle.update({"antes": previo, "despues": {"widgets": widgets, "exportar": exportar}})
         await insert_audit(con, auditoria)
     return {**dict(row), "widgets": list(row["widgets"])}
+
+
+# ---------------------------------------------------------------- Estilo visual de los autobuses
+
+
+async def estilos(db: Database, empresa_ids: Iterable[str], bus_ids: Iterable[str]) -> list[dict[str, Any]]:
+    rows = await db.reader.fetch(
+        """
+        SELECT ambito, ref, estilo, actualizado_en, actualizado_por FROM telematica.estilos
+        WHERE (ambito = 'empresa' AND ref = ANY($1::text[])) OR (ambito = 'bus' AND ref = ANY($2::text[]))
+        """,
+        list(empresa_ids), list(bus_ids),
+    )
+    return [{**dict(r), "estilo": _jsonb(r["estilo"]) if r["estilo"] is not None else None} for r in rows]
+
+
+async def guardar_estilo(
+    db: Database, ambito: str, ref: str, estilo: dict[str, Any] | None, usuario: str, sujeto: str,
+    auditoria: AuditEvent,
+) -> dict[str, Any]:
+    """Guarda (o, con None, vuelve a heredar) el estilo de una empresa o unidad, con historial y auditoría
+    en la misma transacción."""
+    nuevo = None if estilo is None else json.dumps(estilo, ensure_ascii=False)
+    async with db.writer.acquire() as con, con.transaction():
+        await con.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", f"estilo:{ambito}:{ref}")
+        antes = await con.fetchval(
+            "SELECT estilo FROM telematica.estilos WHERE ambito = $1 AND ref = $2 FOR UPDATE", ambito, ref,
+        )
+        row = await con.fetchrow(
+            """
+            INSERT INTO telematica.estilos (ambito, ref, estilo, actualizado_en, actualizado_por)
+            VALUES ($1, $2, $3::jsonb, now(), $4)
+            ON CONFLICT (ambito, ref) DO UPDATE
+               SET estilo = EXCLUDED.estilo, actualizado_en = EXCLUDED.actualizado_en,
+                   actualizado_por = EXCLUDED.actualizado_por
+            RETURNING ambito, ref, estilo, actualizado_en, actualizado_por
+            """,
+            ambito, ref, nuevo, usuario,
+        )
+        await con.execute(
+            "INSERT INTO telematica.estilos_historial (ambito, ref, cambiado_por, sujeto, antes, despues) "
+            "VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb)",
+            ambito, ref, usuario, sujeto,
+            antes if isinstance(antes, str) or antes is None else json.dumps(antes), nuevo,
+        )
+        auditoria.detalle.update({"ambito": ambito, "ref": ref, "heredar": estilo is None})
+        await insert_audit(con, auditoria)
+    return {**dict(row), "estilo": _jsonb(row["estilo"]) if row["estilo"] is not None else None}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EmpresaEditor, EmpresaSwitcher, EmpresaTag, type EmpresaItem } from "./components/EmpresaSwitcher";
+import { EstiloEditor } from "./components/EstiloEditor";
 import { PermisosDialog } from "./components/PermisosDialog";
 import { AuditLog } from "./components/AuditLog";
 import { horasDe, renderFlota, renderUnidad } from "./components/dashboard/paneles";
@@ -17,7 +18,7 @@ import { useLiveTelemetry } from "./hooks/useLiveTelemetry";
 import { useNow } from "./hooks/useNow";
 import { useDemoSession, useSession, type Empresa, type SessionStatus, type SignedOutReason, type User } from "./hooks/useSession";
 import { useEmpresas } from "./lib/empresas";
-import { libreaDe, modeloDe } from "./lib/flota";
+import { libreaPara, modeloDe } from "./lib/flota";
 import { formatHora, formatRelativo } from "./lib/format";
 import { SENSORS, estadoSensor, estadoZona, puertaAbiertaSegundos, sensoresPresentes } from "./lib/sensors";
 import type { TelemetryEvent } from "./types/telemetry";
@@ -52,7 +53,8 @@ function hayAtencion(history: TelemetryEvent[]): boolean {
 const empresaEnUrl = () => new URLSearchParams(location.hash.slice(1)).get("empresa") ?? undefined;
 
 function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
-  const { state, telemetry, alerts, securityEvents, accepted, blocked, modelos, perfiles, setPerfil, remoto } = useTelemetry(user);
+  const { state, telemetry, alerts, securityEvents, accepted, blocked, modelos, perfiles, setPerfil, remoto, estilos, guardarEstilo } =
+    useTelemetry(user);
   const now = useNow();
   const [empresaSel, setEmpresaSel] = useState(empresaEnUrl);
   const [busSel, setBusSel] = useState<string>();
@@ -81,6 +83,9 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   const empresas = empresasApi.empresas;
   const [editandoEmpresa, setEditandoEmpresa] = useState(false);
   const [permisosAbierto, setPermisosAbierto] = useState(false);
+  const [estiloAbierto, setEstiloAbierto] = useState(false);
+  // Estilo del autobús: técnico (cualquier empresa) y responsable (la suya). En demo, cualquiera.
+  const puedeEstilo = !remoto || user.role === "tecnico" || user.role === "responsable";
   const [vista, setVista] = useState<"dashboard" | "auditoria">("dashboard");
   const empresaDe = (busId: string) => empresas.find((e) => e.buses.includes(busId));
 
@@ -229,6 +234,17 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
       />
 
       <AlertToasts alerts={alerts} onOpen={abrirUnidad} empresaDe={empresaDe} />
+      {estiloAbierto && busId && empresaDe(busId) && (
+        <EstiloEditor
+          busId={busId}
+          empresa={{ id: empresaDe(busId)!.id, nombre: empresaDe(busId)!.nombre }}
+          modelo={modeloDe(busId, modelos[busId])}
+          estilos={estilos}
+          guardar={guardarEstilo}
+          compartido={remoto}
+          onClose={() => setEstiloAbierto(false)}
+        />
+      )}
       {permisosAbierto && (
         <PermisosDialog
           onClose={() => setPermisosAbierto(false)}
@@ -303,7 +319,8 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
                   sensores={s}
                   estados={estados}
                   modelo={modeloDe(busId, modelos[busId])}
-                  librea={libreaDe(empresaDe(busId)?.id)}
+                  librea={libreaPara(estilos, empresaDe(busId)?.id, busId)}
+                  onEstilo={puedeEstilo && empresaDe(busId) ? () => setEstiloAbierto(true) : undefined}
                   lectura={latest ? { seq: latest.seq, recibida: latest.received_at } : undefined}
                   stale={stale}
                 />

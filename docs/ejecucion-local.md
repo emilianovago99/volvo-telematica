@@ -127,6 +127,11 @@ oficial sigue siendo el de `backend-api/config/assignments.json`. Con ☆ cada u
 sí es personal). El color aparece en la bitácora, el ranking, la matriz, las notificaciones y en *Alertas en el
 tiempo → Agrupar por empresa*.
 
+**Estilo del autobús** (botón *Estilo* en el gemelo 3D; técnico y responsable). Editor con vista previa 3D en vivo:
+estilo base (Gatos Negros, Omnibus, Genérico), colores de cada parte, altura de la línea, hasta 3 franjas y escudo.
+Se guarda para todos, para **una unidad** o para **toda la empresa** (la unidad con estilo propio tiene prioridad),
+con historial en `telematica.estilos_historial`. Requiere `make migrar` en una BD local existente (`06_estilos.sql`).
+
 **Permisos** (clic en tu nombre, arriba a la derecha → *Permisos*). En **Por rol**, el técnico decide,
 por empresa, qué paneles ve el responsable y el chofer y si pueden exportar CSV; el responsable decide qué ve el chofer
 de su empresa. En **Por cuenta**, se pueden restringir permisos de una cuenta asignada sin superar lo que permite su rol,

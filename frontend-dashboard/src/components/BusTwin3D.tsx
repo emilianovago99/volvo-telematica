@@ -11,7 +11,7 @@ import {
   type MutableRefObject,
   type ReactNode,
 } from "react";
-import { CanvasTexture, Shape, SRGBColorSpace, Vector3, type Mesh, type MeshBasicMaterial, type MeshStandardMaterial } from "three";
+import { CanvasTexture, Shape, SRGBColorSpace, Texture, Vector3, type Mesh, type MeshBasicMaterial, type MeshStandardMaterial } from "three";
 import logoUrl from "../assets/gatos-negros.jpg";
 import { LIBREAS, MODELOS, type Librea, type Modelo } from "../lib/flota";
 import { THRESHOLDS, estadoSensor, estadoZona, formatValor, sensorMeta, tieneSensor, type Estado, type SensorKey } from "../lib/sensors";
@@ -494,6 +494,76 @@ function Wordmarks() {
         </mesh>
       ))}
     </group>
+  );
+}
+
+// ---------------------------------------------------------------- Arte del costado (dibujo, logo, texto)
+/** Textura a partir de un PNG en data URL (null mientras carga o si no hay arte). */
+function useTexturaArte(url: string | undefined): Texture | null {
+  const [tex, setTex] = useState<Texture | null>(null);
+  useEffect(() => {
+    if (!url) {
+      setTex((t) => {
+        t?.dispose();
+        return null;
+      });
+      return;
+    }
+    let vigente = true;
+    const img = new Image();
+    img.onload = () => {
+      if (!vigente) return;
+      const t = new Texture(img);
+      t.colorSpace = SRGBColorSpace;
+      t.anisotropy = 4;
+      t.needsUpdate = true;
+      setTex((anterior) => {
+        anterior?.dispose();
+        return t;
+      });
+    };
+    img.src = url;
+    return () => {
+      vigente = false;
+    };
+  }, [url]);
+  useEffect(() => () => tex?.dispose(), [tex]);
+  return tex;
+}
+
+/**
+ * El arte cubre el costado completo (del faldón al techo) en ambos lados. En el izquierdo el plano está girado:
+ * el arte se lee igual de los dos lados (como la rotulación real de un autobús).
+ */
+function ArteCostado({ cortado }: { cortado: boolean }) {
+  const g = useGeo();
+  const l = useLibrea();
+  const tex = useTexturaArte(l.arte);
+  if (!tex) return null;
+  const L = g.halfL * 2 - 0.3;
+  const y0 = g.Y.skirt;
+  const y1 = g.Y.top - 0.06;
+  const h = y1 - y0;
+  const lados: { z: number; ry: number }[] = [{ z: -HALF_W - 0.035, ry: Math.PI }];
+  if (!cortado) lados.push({ z: HALF_W + 0.035, ry: 0 });
+  return (
+    <>
+      {lados.map(({ z, ry }) => (
+        <mesh key={z} position={[0, y0 + h / 2, z]} rotation={[0, ry, 0]} renderOrder={2}>
+          <planeGeometry args={[L, h]} />
+          <meshStandardMaterial
+            map={tex}
+            transparent
+            alphaTest={0.02}
+            roughness={0.45}
+            metalness={0.1}
+            depthWrite={false}
+            polygonOffset
+            polygonOffsetFactor={-2}
+          />
+        </mesh>
+      ))}
+    </>
   );
 }
 
@@ -1135,16 +1205,43 @@ function CameraRig({
   view,
   reducedMotion,
   apiRef,
+  distancia = 1,
 }: {
   view: TwinView;
   reducedMotion: boolean;
   apiRef?: MutableRefObject<TwinApi | null>;
+  distancia?: number;
 }) {
   const g = useGeo();
-  const presets = useMemo(() => camaras(g), [g]);
+  // `distancia` > 1 aleja la cámara desde el punto observado (p. ej. vistas previas más angostas).
+  const presets = useMemo(() => {
+    const base = camaras(g);
+    if (distancia === 1) return base;
+    const lejos = (c: { pos: Vector3; look: Vector3 }) => ({
+      look: c.look,
+      pos: c.pos.clone().sub(c.look).multiplyScalar(distancia).add(c.look),
+    });
+    return { exterior: lejos(base.exterior), interior: lejos(base.interior), instalacion: lejos(base.instalacion) };
+  }, [g, distancia]);
   const camera = useThree((s) => s.camera);
   const controls = useThree((s) => s.controls) as unknown as { target: Vector3; update: () => void } | null;
   const goal = useRef<{ pos: Vector3; look: Vector3 } | null>(null);
+  const goalDesde = useRef(0);
+  const clock = useThree((s) => s.clock);
+
+  // Si el usuario toma el control (arrastrar, rueda, pellizco), se cancela cualquier viaje automático de la
+  // cámara: si no, el viaje seguiría jalando la cámara de regreso a su encuadre.
+  useEffect(() => {
+    const c = controls as unknown as {
+      addEventListener?: (t: string, f: () => void) => void;
+      removeEventListener?: (t: string, f: () => void) => void;
+    } | null;
+    const soltar = () => {
+      goal.current = null;
+    };
+    c?.addEventListener?.("start", soltar);
+    return () => c?.removeEventListener?.("start", soltar);
+  }, [controls]);
 
   // Al cambiar de vista o de autobús (otro largo/altura), reencuadrar.
   useEffect(() => {
@@ -1156,8 +1253,9 @@ function CameraRig({
       goal.current = null;
     } else {
       goal.current = preset;
+      goalDesde.current = clock.getElapsedTime();
     }
-  }, [view, reducedMotion, camera, controls, presets]);
+  }, [view, reducedMotion, camera, controls, presets, clock]);
 
   useEffect(() => {
     if (!apiRef) return;
@@ -1178,13 +1276,14 @@ function CameraRig({
           controls.update();
         } else {
           goal.current = preset;
+          goalDesde.current = clock.getElapsedTime();
         }
       },
     };
     return () => {
       apiRef.current = null;
     };
-  }, [apiRef, view, reducedMotion, camera, controls, presets]);
+  }, [apiRef, view, reducedMotion, camera, controls, presets, clock]);
 
   useFrame((_, dt) => {
     const goalNow = goal.current;
@@ -1193,7 +1292,10 @@ function CameraRig({
     camera.position.lerp(goalNow.pos, k);
     controls.target.lerp(goalNow.look, k);
     controls.update();
-    if (camera.position.distanceTo(goalNow.pos) < 0.02) goal.current = null;
+    // Llegó (o ya pasó suficiente tiempo: con el giro automático la cámara se mueve y nunca "llega" exacto).
+    if (camera.position.distanceTo(goalNow.pos) < 0.05 || clock.getElapsedTime() - goalDesde.current > 2.5) {
+      goal.current = null;
+    }
   });
   return null;
 }
@@ -1239,6 +1341,7 @@ function Escena({
         </Suspense>
       )}
       <Wordmarks />
+      <ArteCostado cortado={interior} />
       <Interior sensores={sensores} estados={estados} view={view} />
       {instalacion && (
         <Instalacion sensores={sensores} lectura={lectura} stale={stale} reducedMotion={reducedMotion} etiquetas={etiquetas} />
@@ -1309,6 +1412,7 @@ export function BusTwin3D({
   wheelZoom = false,
   apiRef,
   className = "h-80 w-full",
+  distancia = 1,
   lectura,
   stale = false,
 }: {
@@ -1327,8 +1431,12 @@ export function BusTwin3D({
   lectura?: { seq: number; recibida: string };
   /** Sin lecturas recientes. */
   stale?: boolean;
+  /** Factor de alejamiento de la cámara (1 = encuadre normal). */
+  distancia?: number;
 }) {
   const geo = useMemo(() => makeGeo(modelo), [modelo]);
+  // En cuanto el usuario arrastra el modelo, el giro automático se detiene y la cámara se queda donde la dejó.
+  const [tocado, setTocado] = useState(false);
   const interior = view !== "exterior";
   const abierta = sensores?.wc_puerta_abierta ?? false;
   // WebGL no es legible por lectores de pantalla: el contenedor describe el mismo estado en texto.
@@ -1347,7 +1455,16 @@ export function BusTwin3D({
 
   return (
     <div className={className} role="img" aria-label={descripcion}>
-      <Canvas camera={{ position: camaras(geo).exterior.pos.toArray(), fov: 35 }} dpr={[1, 2]}>
+      <Canvas
+        camera={{
+          position: (() => {
+            const c = camaras(geo).exterior;
+            return c.pos.clone().sub(c.look).multiplyScalar(distancia).add(c.look).toArray();
+          })(),
+          fov: 35,
+        }}
+        dpr={[1, 2]}
+      >
         <hemisphereLight args={["#ffffff", "#b9c0c8", 1.1]} />
         <directionalLight position={[8, 12, 6]} intensity={1.4} />
         <directionalLight position={[-6, 6, -8]} intensity={0.4} />
@@ -1363,7 +1480,7 @@ export function BusTwin3D({
               reducedMotion={reducedMotion}
               etiquetas={wheelZoom ? "completas" : "compactas"}
             />
-            <CameraRig view={view} reducedMotion={reducedMotion} apiRef={apiRef} />
+            <CameraRig view={view} reducedMotion={reducedMotion} apiRef={apiRef} distancia={distancia} />
           </LibreaCtx.Provider>
         </GeoCtx.Provider>
 
@@ -1374,8 +1491,9 @@ export function BusTwin3D({
           minDistance={MIN_DIST}
           maxDistance={MAX_DIST}
           maxPolarAngle={Math.PI / 2.05}
-          autoRotate={rotate && !reducedMotion && !interior}
+          autoRotate={rotate && !reducedMotion && !interior && !tocado}
           autoRotateSpeed={0.5}
+          onStart={() => setTocado(true)}
         />
       </Canvas>
     </div>

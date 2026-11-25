@@ -60,8 +60,39 @@ export interface EmpresaPerfil {
   actualizado_por: string | null;
 }
 
+/** Estilo visual (librea) guardado en el servidor (telematica.estilos). Espejo de EstiloBus en contracts.py. */
+export interface EstiloBus {
+  base: "tec-laguna" | "omnibus" | "generica";
+  alta: string;
+  baja: string;
+  linea: string;
+  linea_altura: "media" | "alta";
+  franjas: string[];
+  trim: string;
+  aire: string;
+  letrero: string;
+  rotulacion: string;
+  escudo: boolean;
+  /** Arte del costado (dibujo, logo, texto): PNG en data URL; null = sin arte. */
+  arte?: string | null;
+}
+
+/** Estilo guardado de una empresa o unidad (null = hereda). */
+export interface EstiloGuardado {
+  estilo: EstiloBus | null;
+  actualizado_en: string | null;
+  actualizado_por: string | null;
+}
+
+export interface EstiloEvento extends EstiloGuardado {
+  ambito: "empresa" | "bus";
+  ref: string;
+  empresa_id: string;
+}
+
 export type LiveEnvelope =
   | { type: "telemetry"; data: TelemetryEvent }
   | { type: "alert"; data: AlertEvent }
   | { type: "security_event"; data: SecurityEvent }
-  | { type: "empresa"; data: EmpresaPerfil };
+  | { type: "empresa"; data: EmpresaPerfil }
+  | { type: "estilo"; data: EstiloEvento };
