@@ -38,6 +38,10 @@ export interface WidgetDef {
   anchoPorRol?: Partial<Record<Role, Ancho>>;
   visible?: boolean; // por defecto true
   config?: Record<string, string>;
+  /** Roles para los que el panel empieza oculto (disponible en "Personalizar"). */
+  ocultoPara?: Role[];
+  /** Siempre disponible para sus roles, sin depender de los permisos de vista (resúmenes de datos que ya ve). */
+  siempre?: boolean;
 }
 
 // `roles` = a quién PUEDE mostrarse el panel; qué ve realmente cada responsable o chofer lo deciden los
@@ -48,6 +52,10 @@ const GESTION: Role[] = ["tecnico", "responsable"];
 /** Orden = orden por defecto. */
 export const WIDGETS: WidgetDef[] = [
   // ---------------------------------------------------------------- Flota
+  { id: "inicio", vista: "flota", titulo: "Resumen", descripcion: "Lo importante al entrar: estado general y qué atender",
+    roles: GESTION, ancho: "completo", siempre: true },
+  { id: "modelos", vista: "flota", titulo: "Comparativa por modelo", descripcion: "Alertas por unidad y componentes que fallan en cada modelo",
+    roles: ["tecnico"], ancho: "completo", config: { periodo: "7d" } },
   { id: "kpis", vista: "flota", titulo: "Indicadores", descripcion: "Unidades reportando, en atención y alertas del día",
     roles: GESTION, ancho: "completo" },
   { id: "empresas", vista: "flota", titulo: "Comparativa de empresas", descripcion: "Estado y alertas por empresa (vista global)",
@@ -62,8 +70,10 @@ export const WIDGETS: WidgetDef[] = [
     roles: GESTION, ancho: "tercio", config: { periodo: "7d" } },
   { id: "bitacora", vista: "flota", titulo: "Bitácora de alertas", descripcion: "Todas las alertas con filtros y exportación",
     roles: GESTION, ancho: "completo" },
+  { id: "vida_resumen", vista: "flota", titulo: "Vida útil: resumen de la flota", descripcion: "Por tipo de sensor: desgaste, qué cambiar y cambios previstos por mes",
+    roles: ["tecnico"], ancho: "completo" },
   { id: "vida_util", vista: "flota", titulo: "Vida útil de sensores", descripcion: "Posventa: qué sensor cambiar y cuándo",
-    roles: GESTION, ancho: "completo" },
+    roles: GESTION, ancho: "completo", ocultoPara: ["tecnico"] },
   { id: "ingenieria", vista: "flota", titulo: "Ingeniería: fallas y uso", descripcion: "Qué falló, cómo, cada cuánto y por qué; aperturas y agua",
     roles: ["tecnico"], ancho: "completo", config: { horas: "24" } },
   { id: "ciberseguridad", vista: "flota", titulo: "Ciberseguridad", descripcion: "Mensajes rechazados por el servidor",
@@ -90,12 +100,54 @@ export const widgetDef = (id: string) => WIDGETS.find((w) => w.id === id);
  * (`otorgados`; undefined = sin restricción, p. ej. técnico o backend anterior).
  */
 export const permitidos = (vista: Vista, role: Role, otorgados?: readonly string[]) =>
-  WIDGETS.filter((w) => w.vista === vista && w.roles.includes(role) && (!otorgados || otorgados.includes(w.id)));
+  WIDGETS.filter((w) => w.vista === vista && w.roles.includes(role) && (w.siempre || !otorgados || otorgados.includes(w.id)));
+
+// ---------------------------------------------------------------- Pestañas (capas)
+//
+// Capa 1 = "Inicio" (lo que se necesita al entrar). Capa 2 = el resto de pestañas, por tema. Capa 3 = el
+// detalle de una unidad (pestaña con `unidad: true`). Un widget que no está en ninguna pestaña del rol no se
+// muestra. El chofer no tiene pestañas: solo ve su unidad.
+export type PestanaId =
+  | "inicio" | "unidades" | "mantenimiento" | "alertas" | "analisis" | "modelos" | "componentes" | "seguridad" | "auditoria";
+
+export interface Pestana {
+  id: PestanaId;
+  label: string;
+  /** Widgets de la vista "flota" de esta pestaña, en este orden de prioridad. */
+  widgets: string[];
+  /** Muestra el selector de unidades y el detalle de la unidad elegida. */
+  unidad?: boolean;
+}
+
+export const PESTANAS: Record<"tecnico" | "responsable", Pestana[]> = {
+  // Operación: qué unidades están bien, cuáles requieren servicio y por qué.
+  responsable: [
+    { id: "inicio", label: "Inicio", widgets: ["inicio"] },
+    { id: "unidades", label: "Unidades", widgets: ["matriz"], unidad: true },
+    { id: "mantenimiento", label: "Mantenimiento", widgets: ["vida_util"] },
+    { id: "alertas", label: "Alertas", widgets: ["bitacora"] },
+    { id: "analisis", label: "Análisis", widgets: ["kpis", "alertas_tiempo", "alertas_tipo", "ranking"] },
+  ],
+  // Producto: qué falla, en qué modelo y componente, para tomar decisiones.
+  tecnico: [
+    { id: "inicio", label: "Inicio", widgets: ["inicio"] },
+    { id: "modelos", label: "Modelos", widgets: ["modelos", "empresas"] },
+    { id: "componentes", label: "Componentes", widgets: ["alertas_tipo", "alertas_tiempo", "ingenieria"] },
+    // Posventa: desgaste de los sensores en toda la flota (qué cambiar y cuándo).
+    { id: "mantenimiento", label: "Vida útil", widgets: ["vida_resumen", "vida_util"] },
+    { id: "unidades", label: "Unidades", widgets: ["matriz", "ranking", "bitacora"], unidad: true },
+    { id: "seguridad", label: "Seguridad", widgets: ["ciberseguridad"] },
+    { id: "auditoria", label: "Auditoría", widgets: [] },
+  ],
+};
+
+export const pestanasDe = (role: Role): Pestana[] => (role === "tecnico" || role === "responsable" ? PESTANAS[role] : []);
 
 const anchoDe = (w: WidgetDef, role: Role): Ancho => w.anchoPorRol?.[role] ?? w.ancho;
+const visiblePorDefecto = (w: WidgetDef, role: Role) => !w.ocultoPara?.includes(role) && (w.visible ?? true);
 
 export const layoutPorDefecto = (vista: Vista, role: Role, otorgados?: readonly string[]): WidgetItem[] =>
-  permitidos(vista, role, otorgados).map((w) => ({ id: w.id, ancho: anchoDe(w, role), visible: w.visible ?? true, config: { ...w.config } }));
+  permitidos(vista, role, otorgados).map((w) => ({ id: w.id, ancho: anchoDe(w, role), visible: visiblePorDefecto(w, role), config: { ...w.config } }));
 
 const esAncho = (v: unknown): v is Ancho => ANCHOS.some((a) => a.id === v);
 
@@ -120,7 +172,7 @@ export function normalizar(raw: unknown, vista: Vista, role: Role, otorgados?: r
     }
   }
   for (const d of defs) {
-    if (!out.some((o) => o.id === d.id)) out.push({ id: d.id, ancho: anchoDe(d, role), visible: d.visible ?? true, config: { ...d.config } });
+    if (!out.some((o) => o.id === d.id)) out.push({ id: d.id, ancho: anchoDe(d, role), visible: visiblePorDefecto(d, role), config: { ...d.config } });
   }
   return out;
 }

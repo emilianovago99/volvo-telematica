@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { EmpresaEditor, EmpresaSwitcher, EmpresaTag, type EmpresaItem } from "./components/EmpresaSwitcher";
+import { EmpresaEditor, EmpresaTag } from "./components/EmpresaSwitcher";
 import { EstilosDialog } from "./components/EstilosDialog";
 import { PermisosDialog } from "./components/PermisosDialog";
 import { AuditLog } from "./components/AuditLog";
@@ -22,6 +22,7 @@ import { useNow } from "./hooks/useNow";
 import { useDemoSession, useSession, type Empresa, type SessionStatus, type SignedOutReason, type User } from "./hooks/useSession";
 import { useEmpresas } from "./lib/empresas";
 import { libreaPara, modeloDe } from "./lib/flota";
+import { pestanasDe, type PestanaId } from "./lib/layout";
 import { formatHora, formatRelativo } from "./lib/format";
 import { SENSORS, estadoSensor, estadoZona, puertaAbiertaSegundos, sensoresPresentes } from "./lib/sensors";
 import type { TelemetryEvent } from "./types/telemetry";
@@ -47,13 +48,20 @@ function hayAtencion(history: TelemetryEvent[]): boolean {
 /**
  * Visibilidad por rol (grupos de Keycloak → backend-api/app/security/auth.py; el backend solo envía
  * por /ws/live las unidades que el usuario puede ver):
- *  - chofer:      solo la unidad que opera: gemelo, sensores y alertas.
- *  - responsable: las unidades de su empresa + tendencias.
- *  - tecnico:     todas las empresas, bitácora general de todas las unidades, datos técnicos
- *                 (códigos, secuencia) y bitácora de ciberseguridad.
+ *  - chofer:      solo la unidad que opera: gemelo, sensores y alertas (sin pestañas).
+ *  - responsable: operación de su empresa: qué unidades operan bien y cuáles requieren servicio.
+ *  - tecnico:     confiabilidad del producto en todas las empresas (filtro por empresa): modelos,
+ *                 componentes, unidades, ciberseguridad y auditoría.
+ * Cada rol entra por capas (lib/layout.ts, PESTANAS): Inicio → pestañas por tema → detalle de unidad.
  */
-/** Empresa abierta por el técnico, guardada en el hash (#empresa=<id>). */
-const empresaEnUrl = () => new URLSearchParams(location.hash.slice(1)).get("empresa") ?? undefined;
+/**
+ * Navegación en la URL (#tab=<pestaña>&empresa=<id>): "atrás" del navegador regresa a la pestaña anterior.
+ * `empresa` es el filtro del técnico (sin él, todas las empresas).
+ */
+function leerHash(): { tab?: string; empresa?: string } {
+  const p = new URLSearchParams(location.hash.slice(1));
+  return { tab: p.get("tab") ?? undefined, empresa: p.get("empresa") ?? undefined };
+}
 
 function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   const { state, telemetry, alerts, securityEvents, accepted, blocked, modelos, perfiles, setPerfil, remoto, estilosVersion } =
@@ -61,21 +69,43 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   // Biblioteca de estilos del autobús (se recarga con el aviso en vivo del servidor).
   const estilosApi = useEstilos(remoto, estilosVersion, user.username);
   const now = useNow();
-  const [empresaSel, setEmpresaSel] = useState(empresaEnUrl);
-  const [busSel, setBusSel] = useState<string>();
   const tecnico = user.role === "tecnico";
   const chofer = user.role === "chofer";
+  const pestanas = pestanasDe(user.role);
+  const [empresaSel, setEmpresaSel] = useState(() => (tecnico ? leerHash().empresa : undefined));
+  const [tabSel, setTabSel] = useState(() => leerHash().tab);
+  const [busSel, setBusSel] = useState<string>();
   const tituloRef = useRef<HTMLHeadingElement>(null);
+  const pestana = pestanas.find((p) => p.id === tabSel) ?? pestanas[0];
 
-  // Técnico: la empresa abierta vive en el historial, así "atrás" del navegador regresa a Empresas.
   useEffect(() => {
     const onPop = () => {
-      setEmpresaSel(empresaEnUrl());
-      setBusSel(undefined);
+      const h = leerHash();
+      setTabSel(h.tab);
+      if (tecnico) setEmpresaSel(h.empresa);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, []);
+  }, [tecnico]);
+
+  /** Cambia de pestaña y/o de filtro de empresa, y lo deja en el historial. */
+  const navegar = (cambio: { tab?: PestanaId; empresa?: string | null; bus?: string }) => {
+    const tab = cambio.tab ?? pestana?.id;
+    const empresa = cambio.empresa === null ? undefined : (cambio.empresa ?? empresaSel);
+    const hash = new URLSearchParams();
+    if (tab) hash.set("tab", tab);
+    if (tecnico && empresa) hash.set("empresa", empresa);
+    window.history.pushState(null, "", location.pathname + location.search + (hash.toString() ? `#${hash}` : ""));
+    if (cambio.tab && cambio.tab !== pestana?.id) {
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: 0 });
+        tituloRef.current?.focus({ preventScroll: true });
+      });
+    }
+    setTabSel(tab);
+    setEmpresaSel(empresa);
+    if (cambio.bus !== undefined) setBusSel(cambio.bus);
+  };
 
   // Backend anterior sin empresas: se agrupan todas las unidades asignadas en una sola.
   const empresasBase: Empresa[] = user.empresas?.length ? user.empresas : [{ id: "", nombre: "", buses: user.buses }];
@@ -91,8 +121,8 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [estiloAbierto, setEstiloAbierto] = useState(false);
   // Estilo del autobús: técnico (cualquier empresa) y responsable (la suya). En demo, cualquiera.
   const puedeEstilo = !remoto || user.role === "tecnico" || user.role === "responsable";
-  const [vista, setVista] = useState<"dashboard" | "auditoria">("dashboard");
   const empresaDe = (busId: string) => empresas.find((e) => e.buses.includes(busId));
+  const modeloDeBus = (id: string) => modeloDe(id, modelos[id]);
 
   // Historial por unidad (ventana de tendencias).
   const porBus = useMemo(() => {
@@ -117,7 +147,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
       ultima: last?.timestamp,
       sensores: sensoresPresentes(last?.sensores).length,
       modelo: (() => {
-        const m = modeloDe(id, modelos[id]);
+        const m = modeloDeBus(id);
         return `${m.nombre.replace("Volvo ", "")} ${m.traccion} · ${m.pisos === 1 ? "1 piso" : "2 pisos"}`;
       })(),
       alertas: alerts.filter((a) => a.bus_id === id && Date.parse(a.creada_en) >= now - 86_400_000).length,
@@ -126,34 +156,28 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
 
   // Las unidades asignadas aparecen aunque todavía no hayan enviado datos.
   const flota = empresas.map((e) => ({ empresa: e, units: [...e.buses].sort().map(unitItem) }));
-  // Técnico: sin empresa elegida (o con una que no existe) se muestra la capa de Empresas.
+  // Técnico: todas las empresas, o solo la filtrada. Responsable y chofer: la suya.
   const actual = tecnico ? flota.find((f) => f.empresa.id === empresaSel) : flota[0];
-  const enEmpresas = tecnico && !actual;
-  const units = actual?.units ?? [];
+  const global = tecnico && !actual;
+  const units = tecnico && !actual ? flota.flatMap((f) => f.units) : (actual?.units ?? []);
 
-  const resumen: EmpresaItem[] = flota.map(({ empresa, units: us }) => ({
-    id: empresa.id,
-    nombre: empresa.nombre,
-    unidades: us.length,
-    atencion: us.filter((u) => u.status === "atencion").length,
-    sinDatos: us.filter((u) => u.status === "sin_datos" || u.stale).length,
-    alertas: us.reduce((n, u) => n + u.alertas, 0),
-  }));
-
-  /** Cambia de capa (Empresas ⇄ unidades de una empresa) y lleva el foco al nuevo título. */
-  const irA = (empresaId: string | undefined, busId?: string) => {
-    const url = location.pathname + location.search + (empresaId ? `#empresa=${encodeURIComponent(empresaId)}` : "");
-    window.history.pushState(null, "", url);
-    setEmpresaSel(empresaId);
-    setBusSel(busId);
-    requestAnimationFrame(() => {
-      window.scrollTo({ top: 0 });
-      tituloRef.current?.focus({ preventScroll: true });
-    });
+  /** Desde una alerta o una lista: abre la unidad en la pestaña Unidades. */
+  const abrirUnidad = (id: string) => {
+    // Técnico con un filtro que no incluye esa unidad: se quita el filtro.
+    const fuera = tecnico && actual && !actual.empresa.buses.includes(id);
+    navegar({ tab: chofer ? undefined : "unidades", bus: id, empresa: fuera ? null : undefined });
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => document.getElementById("detalle-unidad")?.scrollIntoView({ behavior: "smooth", block: "start" })),
+    );
   };
-  /** Desde la bitácora general: abre la empresa de la unidad con esa unidad seleccionada. */
-  const abrirUnidad = (busId: string) => irA(empresaDe(busId)?.id, busId);
+  /** Lleva a la pestaña que contiene un widget. */
+  const mostrar = (widgetId: string) => {
+    const p = pestanas.find((x) => x.widgets.includes(widgetId));
+    if (p && p.id !== pestana?.id) navegar({ tab: p.id });
+  };
 
+  // Detalle de la unidad: el chofer siempre; los demás, en la pestaña Unidades.
+  const conDetalle = chofer || !!pestana?.unidad;
   const busId = units.some((u) => u.id === busSel) ? busSel : units[0]?.id;
   const history = (busId && porBus.get(busId)) || [];
   const latest = history.at(-1);
@@ -167,8 +191,9 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   const puedeExportar = user.permisos?.exportar ?? true;
   const panelFlota = useLayout(user.username, user.role, "flota", undefined, otorgados);
   const panelUnidad = useLayout(user.username, user.role, "unidad", busId, otorgados);
+  const enPestana = (id: string) => !!pestana?.widgets.includes(id);
   // Resúmenes históricos que piden los widgets visibles de la unidad (uno por periodo distinto).
-  const visible = (id: string) => panelUnidad.items.find((i) => i.id === id && i.visible);
+  const visible = (id: string) => (conDetalle ? panelUnidad.items.find((i) => i.id === id && i.visible) : undefined);
   const horasPedidas = [...new Set(
     (["historico", "estadisticas", "cobertura"] as const).filter((id) => visible(id)).map((id) => horasDe(visible(id))),
   )];
@@ -178,9 +203,11 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   const r3 = useResumen(horasPedidas[2] ? busId : undefined, horasPedidas[2] ?? 24, local);
   const resumenPor = (h: Horas) => [r1, r2, r3][horasPedidas.indexOf(h)] ?? { data: null, cargando: true };
   const stale = units.find((u) => u.id === busId)?.stale ?? false;
-  // Vida útil de sensores (Posventa): solo se consulta si algún panel que la usa está visible.
+  // Vida útil de sensores (Posventa): se consulta si su panel está a la vista o en Inicio (sensores por cambiar).
   const vidaActiva =
-    panelFlota.items.some((i) => i.id === "vida_util" && i.visible) || panelUnidad.items.some((i) => i.id === "desgaste" && i.visible);
+    panelFlota.items.some((i) => (i.id === "vida_util" || i.id === "vida_resumen") && i.visible && enPestana(i.id)) ||
+    !!visible("desgaste") ||
+    (!chofer && pestana?.id === "inicio");
   const avisoVida = alerts.find((a) => a.tipo.startsWith("vida_util_"));
   const vidaApi = useVidaUtil(
     remoto,
@@ -189,8 +216,8 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
     useMemo(() => [...new Set([...flota.flatMap((f) => f.units.map((u) => u.id)), ...units.map((u) => u.id)])].sort(), [flota, units]),
   );
   const registraCambios = user.role === "tecnico" || user.role === "responsable";
-  // Vista Ingeniería (técnico): se analiza en el servidor solo si el panel está visible.
-  const panelIng = panelFlota.items.find((i) => i.id === "ingenieria" && i.visible);
+  // Vista Ingeniería (técnico): se analiza en el servidor solo si el panel está a la vista.
+  const panelIng = enPestana("ingenieria") ? panelFlota.items.find((i) => i.id === "ingenieria" && i.visible) : undefined;
   const ingenieriaApi = useIngenieria(
     remoto,
     tecnico && !!panelIng,
@@ -214,23 +241,123 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   };
 
   const nombreEmpresa = actual?.empresa.nombre;
-  // Alcance del resumen de flota.
-  const fleetUnits = enEmpresas ? flota.flatMap((f) => f.units) : units;
-  const fleetIds = new Set(fleetUnits.map((u) => u.id));
+  const fleetIds = new Set(units.map((u) => u.id));
   const fleetAlerts = alerts.filter((a) => fleetIds.has(a.bus_id));
   const nUnidades = `${units.length} ${units.length === 1 ? "unidad" : "unidades"}`;
-  const titulo = chofer ? "Mi unidad" : enEmpresas ? "Empresas" : tecnico ? nombreEmpresa : "Unidades";
+  const titulo = chofer ? "Mi unidad" : tecnico ? (nombreEmpresa ?? "Flota Volvo") : nombreEmpresa || "Mis unidades";
   const subtitulo = chofer
     ? [busId, nombreEmpresa].filter(Boolean).join(" · ")
-    : enEmpresas
-      ? `${empresas.length} ${empresas.length === 1 ? "empresa" : "empresas"} · ${user.buses.length} unidades en total`
-      : tecnico
-        ? nUnidades
-        : [nombreEmpresa, nUnidades].filter(Boolean).join(" · ");
+    : tecnico
+      ? global
+        ? `${empresas.length} ${empresas.length === 1 ? "empresa" : "empresas"} · ${nUnidades}`
+        : nUnidades
+      : nUnidades;
+
+  const detalle = busId && (
+    <div id="detalle-unidad" className="scroll-mt-20 space-y-6">
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          <TwinCard
+            busId={busId}
+            sensores={s}
+            estados={estados}
+            modelo={modeloDeBus(busId)}
+            librea={libreaPara(estilosApi.datos, empresaDe(busId)?.id, busId)}
+            onEstilo={puedeEstilo && empresaDe(busId) ? () => setEstiloAbierto(true) : undefined}
+            lectura={latest ? { seq: latest.seq, recibida: latest.received_at } : undefined}
+            stale={stale}
+          />
+        </div>
+
+        <div className="space-y-4">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="tabular text-[15px] font-semibold text-ink">{busId}</h2>
+            {latest && (
+              <span className="tabular text-xs text-muted">
+                Lectura {formatHora(latest.timestamp)}
+                {tecnico && ` · #${latest.seq}`}
+              </span>
+            )}
+          </div>
+
+          {stale && latest && (
+            <p className="flex items-center gap-2 rounded-lg bg-warn-soft px-3 py-2 text-sm font-medium text-warn">
+              <IconWarning width={16} height={16} className="shrink-0" />
+              Sin datos recientes · última lectura {formatRelativo(latest.timestamp, now)}
+            </p>
+          )}
+          {!latest && <p className="rounded-lg bg-canvas px-3 py-2 text-sm text-muted">Esperando datos de esta unidad…</p>}
+
+          <SensorCards sensores={s} puertaSeg={puertaSeg} stale={stale} />
+        </div>
+      </div>
+
+      <WidgetGrid
+        layout={panelUnidad}
+        unidad={busId}
+        titulo={<h2 className="text-[15px] font-semibold text-ink">Detalle de {busId}</h2>}
+        render={(item) =>
+          renderUnidad(item, {
+            layout: panelUnidad,
+            busId,
+            alerts: busAlerts,
+            history,
+            now,
+            tecnico,
+            resumen: resumenPor,
+            exportar: puedeExportar,
+            empresa: empresaDe(busId)?.nombre ?? "",
+            vida: vidaApi,
+            registraCambios,
+          })
+        }
+      />
+    </div>
+  );
+
+  // La bitácora de ciberseguridad solo la ve el técnico: el backend envía esos eventos únicamente a ese rol
+  // (contienen datos controlados por un atacante; se muestran escapados).
+  const panelesFlota = pestana && pestana.widgets.length > 0 && (
+    <WidgetGrid
+      layout={panelFlota}
+      solo={pestana.widgets}
+      titulo={
+        pestana.id === "inicio" ? undefined : (
+          <h2 className="text-lg font-semibold tracking-tight text-ink">
+            {pestana.unidad ? "Todas las unidades" : pestana.label}
+          </h2>
+        )
+      }
+      render={(item) =>
+        renderFlota(item, {
+          layout: panelFlota,
+          units,
+          alerts: fleetAlerts,
+          porBus,
+          now,
+          tecnico,
+          global,
+          empresas: global ? empresas : actual ? [actual.empresa] : [],
+          empresaDe,
+          onOpen: abrirUnidad,
+          onOpenEmpresa: (id) => navegar({ empresa: id }),
+          exportar: puedeExportar,
+          seguridad: { events: securityEvents, aceptados: accepted, bloqueados: blocked },
+          vida: vidaApi,
+          registraCambios,
+          ingenieria: ingenieriaApi,
+          modeloDe: modeloDeBus,
+          onTab: (id) => navegar({ tab: id }),
+          mostrar,
+          empresaFiltro: actual?.empresa.id ? actual.empresa : undefined,
+        })
+      }
+    />
+  );
 
   return (
     <div className="min-h-dvh">
-      {/* Sin cambiar el hash: el hash guarda la empresa abierta del técnico. */}
+      {/* Sin cambiar el hash: el hash guarda la pestaña y el filtro. */}
       <a
         href="#contenido"
         onClick={(e) => {
@@ -263,7 +390,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
         <EstilosDialog
           busId={busId}
           empresa={{ id: empresaDe(busId)!.id, nombre: empresaDe(busId)!.nombre }}
-          modelo={modeloDe(busId, modelos[busId])}
+          modelo={modeloDeBus(busId)}
           api={estilosApi}
           tecnico={tecnico || !remoto}
           onClose={() => setEstiloAbierto(false)}
@@ -277,32 +404,8 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
       )}
 
       <main id="contenido" tabIndex={-1} className="mx-auto max-w-7xl space-y-6 px-4 py-6 outline-none sm:px-6 sm:py-8">
-        {tecnico && (
-          <nav aria-label="Secciones" className="flex gap-2 border-b border-line">
-            <button onClick={() => setVista("dashboard")} aria-current={vista === "dashboard" ? "page" : undefined}
-              className={`px-4 py-2 text-sm font-medium ${vista === "dashboard" ? "border-b-2 border-accent text-accent" : "text-muted"}`}>
-              Dashboard
-            </button>
-            <button onClick={() => setVista("auditoria")} aria-current={vista === "auditoria" ? "page" : undefined}
-              className={`px-4 py-2 text-sm font-medium ${vista === "auditoria" ? "border-b-2 border-accent text-accent" : "text-muted"}`}>
-              Auditoría
-            </button>
-          </nav>
-        )}
-        {tecnico && vista === "auditoria" ? <AuditLog remoto={remoto} /> : (
-        <>
-        <div className="space-y-4">
-          {tecnico && !enEmpresas && (
-            <nav aria-label="Ruta de navegación">
-              <button
-                onClick={() => irA(undefined)}
-                className="-mx-2 inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-sm font-medium text-accent transition-colors duration-200 hover:bg-accent-soft"
-              >
-                <span aria-hidden>←</span> Empresas
-              </button>
-            </nav>
-          )}
-          <div>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0">
             <div className="flex items-center gap-2.5">
               {tecnico && actual && <EmpresaTag empresa={actual.empresa} />}
               <h1 ref={tituloRef} tabIndex={-1} className="text-2xl font-semibold tracking-tight text-ink outline-none">
@@ -323,120 +426,63 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
               <EmpresaEditor empresa={actual.empresa} api={empresasApi} onClose={() => setEditandoEmpresa(false)} />
             )}
             <p className="tabular text-sm text-muted">
-              {subtitulo ? `${subtitulo} · ` : ""}Estado en vivo de los sistemas de carrocería.
+              {subtitulo ? `${subtitulo} · ` : ""}
+              {tecnico ? "Confiabilidad del producto en operación." : "Estado en vivo de los sistemas de carrocería."}
             </p>
           </div>
 
-          {enEmpresas && <EmpresaSwitcher empresas={empresas} resumen={resumen} api={empresasApi} onSelect={(id) => irA(id)} />}
-
-          {/* El chofer solo opera una unidad: no hay nada que elegir. */}
-          {!chofer && !enEmpresas && <UnitSwitcher units={units} selected={busId} onSelect={setBusSel} now={now} />}
-          {chofer && !busId && <p className="text-sm text-muted">Tu cuenta no tiene una unidad asignada.</p>}
+          {/* Técnico: la empresa es un filtro, no una capa. */}
+          {tecnico && empresas.length > 1 && (
+            <label className="flex items-center gap-2 text-sm text-muted">
+              Empresa
+              <select
+                value={actual?.empresa.id ?? ""}
+                onChange={(e) => navegar({ empresa: e.target.value || null, bus: "" })}
+                className="h-9 rounded-lg border border-line bg-surface px-2 text-sm text-ink"
+              >
+                <option value="">Todas las empresas</option>
+                {empresas.map((e) => (
+                  <option key={e.id} value={e.id}>{e.nombre}</option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
 
-        {busId && (
-          <div className="space-y-6">
-            <div className="grid gap-6 lg:grid-cols-3">
-              <div className="lg:col-span-2">
-                <TwinCard
-                  busId={busId}
-                  sensores={s}
-                  estados={estados}
-                  modelo={modeloDe(busId, modelos[busId])}
-                  librea={libreaPara(estilosApi.datos, empresaDe(busId)?.id, busId)}
-                  onEstilo={puedeEstilo && empresaDe(busId) ? () => setEstiloAbierto(true) : undefined}
-                  lectura={latest ? { seq: latest.seq, recibida: latest.received_at } : undefined}
-                  stale={stale}
-                />
-              </div>
-
-              <div className="space-y-4">
-                <div className="flex items-baseline justify-between gap-2">
-                  <h2 className="tabular text-[15px] font-semibold text-ink">
-                    {busId}
-                  </h2>
-                  {latest && (
-                    <span className="tabular text-xs text-muted">
-                      Lectura {formatHora(latest.timestamp)}
-                      {tecnico && ` · #${latest.seq}`}
-                    </span>
-                  )}
-                </div>
-
-                {stale && latest && (
-                  <p className="flex items-center gap-2 rounded-lg bg-warn-soft px-3 py-2 text-sm font-medium text-warn">
-                    <IconWarning width={16} height={16} className="shrink-0" />
-                    Sin datos recientes · última lectura {formatRelativo(latest.timestamp, now)}
-                  </p>
-                )}
-                {!latest && <p className="rounded-lg bg-canvas px-3 py-2 text-sm text-muted">Esperando datos de esta unidad…</p>}
-
-                <SensorCards sensores={s} puertaSeg={puertaSeg} stale={stale} />
-              </div>
-            </div>
-
-            <WidgetGrid
-              layout={panelUnidad}
-              unidad={busId}
-              titulo={<h2 className="text-[15px] font-semibold text-ink">Detalle de {busId}</h2>}
-              render={(item) =>
-                renderUnidad(item, {
-                  layout: panelUnidad,
-                  busId,
-                  alerts: busAlerts,
-                  history,
-                  now,
-                  tecnico,
-                  resumen: resumenPor,
-                  exportar: puedeExportar,
-                  empresa: empresaDe(busId)?.nombre ?? "",
-                  vida: vidaApi,
-                  registraCambios,
-                })
-              }
-            />
-          </div>
+        {pestanas.length > 0 && pestana && (
+          <nav aria-label="Secciones" className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+            <ul className="flex min-w-max gap-1 border-b border-line">
+              {pestanas.map((p) => (
+                <li key={p.id}>
+                  <button
+                    onClick={() => navegar({ tab: p.id })}
+                    aria-current={p.id === pestana.id ? "page" : undefined}
+                    className={`-mb-px min-h-10 border-b-2 px-4 text-sm font-medium transition-colors duration-200 ${
+                      p.id === pestana.id ? "border-accent text-accent" : "border-transparent text-muted hover:text-ink"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </nav>
         )}
 
-        {/* Resumen de flota: todas las empresas (técnico en "Empresas") o las unidades de la empresa abierta.
-            La bitácora de ciberseguridad solo aparece en la vista global del técnico: el backend envía esos
-            eventos únicamente a ese rol (contienen datos controlados por un atacante; se muestran escapados). */}
-        {!chofer && (
-          <WidgetGrid
-            layout={panelFlota}
-            titulo={
-              <div>
-                <h2 className="text-lg font-semibold tracking-tight text-ink">
-                  {enEmpresas ? "Resumen de la flota" : `Resumen de ${nombreEmpresa || "tus unidades"}`}
-                </h2>
-                <p className="text-sm text-muted">
-                  {enEmpresas ? "Todas las empresas y unidades" : nUnidades} · alertas de los últimos 7 días
-                </p>
+        {pestana?.id === "auditoria" ? (
+          <AuditLog remoto={remoto} />
+        ) : (
+          <>
+            {conDetalle && (
+              <div className="space-y-6">
+                {/* El chofer solo opera una unidad: no hay nada que elegir. */}
+                {!chofer && <UnitSwitcher units={units} selected={busId} onSelect={setBusSel} now={now} />}
+                {chofer && !busId && <p className="text-sm text-muted">Tu cuenta no tiene una unidad asignada.</p>}
+                {detalle}
               </div>
-            }
-            render={(item) =>
-              renderFlota(item, {
-                layout: panelFlota,
-                units: fleetUnits,
-                alerts: fleetAlerts,
-                porBus,
-                now,
-                tecnico,
-                global: enEmpresas,
-                empresas: enEmpresas ? empresas : actual ? [actual.empresa] : [],
-                empresaDe,
-                onOpen: abrirUnidad,
-                onOpenEmpresa: (id) => irA(id),
-                exportar: puedeExportar,
-                seguridad: { events: securityEvents, aceptados: accepted, bloqueados: blocked },
-                vida: vidaApi,
-                registraCambios,
-                ingenieria: ingenieriaApi,
-              })
-            }
-          />
-        )}
-        </>
+            )}
+            {panelesFlota}
+          </>
         )}
       </main>
     </div>

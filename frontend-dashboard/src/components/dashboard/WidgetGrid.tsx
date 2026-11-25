@@ -54,6 +54,7 @@ export function WidgetGrid({
   render,
   titulo,
   unidad,
+  solo,
 }: {
   layout: LayoutApi;
   render: (item: WidgetItem) => WidgetView | null;
@@ -61,23 +62,26 @@ export function WidgetGrid({
   titulo?: ReactNode;
   /** Vista de unidad: permite el diseño propio de esta unidad. */
   unidad?: string;
+  /** Solo estos widgets (los de la pestaña activa); el orden lo sigue decidiendo el usuario. */
+  solo?: readonly string[];
 }) {
   const [editando, setEditando] = useState(false);
   const [arrastrando, setArrastrando] = useState<string>();
   const [sobre, setSobre] = useState<string>();
 
-  const vistas = layout.items
+  const enAlcance = solo ? layout.items.filter((i) => solo.includes(i.id)) : layout.items;
+  const vistas = enAlcance
     .filter((i) => i.visible)
     .map((item) => ({ item, view: render(item) }))
     .filter((x): x is { item: WidgetItem; view: WidgetView } => x.view !== null);
-  const ocultos = layout.items.filter((i) => !i.visible && render(i) !== null);
+  const ocultos = enAlcance.filter((i) => !i.visible && render(i) !== null);
   const columnas = rellenarFilas(vistas.map((v) => COLUMNAS[v.item.ancho]));
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">{titulo}</div>
-        {layout.items.length > 0 && <button
+        {enAlcance.length > 0 && <button
           onClick={() => setEditando((e) => !e)}
           aria-pressed={editando}
           className={`h-8 rounded-lg border px-3 text-sm font-medium transition-colors duration-200 ${
@@ -177,8 +181,8 @@ export function WidgetGrid({
                 {editando ? (
                   <EditControls
                     item={item}
-                    primero={idx === 0}
-                    ultimo={idx === vistas.length - 1}
+                    anterior={vistas[idx - 1]?.item.id}
+                    siguiente={vistas[idx + 1]?.item.id}
                     layout={layout}
                   />
                 ) : (
@@ -206,13 +210,24 @@ export function WidgetGrid({
   );
 }
 
-function EditControls({ item, primero, ultimo, layout }: { item: WidgetItem; primero: boolean; ultimo: boolean; layout: LayoutApi }) {
+/** `anterior`/`siguiente` = widget visible vecino en esta cuadrícula (se mueve a su lugar). */
+function EditControls({
+  item,
+  anterior,
+  siguiente,
+  layout,
+}: {
+  item: WidgetItem;
+  anterior?: string;
+  siguiente?: string;
+  layout: LayoutApi;
+}) {
   const titulo = widgetDef(item.id)?.titulo ?? item.id;
   const btn = "grid size-8 place-items-center rounded-md text-muted hover:bg-canvas hover:text-ink disabled:opacity-30";
   return (
     <div className="flex items-center gap-1">
-      <button className={btn} disabled={primero} onClick={() => layout.mover(item.id, -1)} aria-label={`Subir ${titulo}`}>↑</button>
-      <button className={btn} disabled={ultimo} onClick={() => layout.mover(item.id, 1)} aria-label={`Bajar ${titulo}`}>↓</button>
+      <button className={btn} disabled={!anterior} onClick={() => anterior && layout.mover(item.id, anterior)} aria-label={`Subir ${titulo}`}>↑</button>
+      <button className={btn} disabled={!siguiente} onClick={() => siguiente && layout.mover(item.id, siguiente)} aria-label={`Bajar ${titulo}`}>↓</button>
       <label className="sr-only" htmlFor={`ancho-${item.id}`}>Ancho de {titulo}</label>
       <select
         id={`ancho-${item.id}`}

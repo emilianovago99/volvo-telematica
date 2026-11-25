@@ -58,6 +58,8 @@ export interface UnidadResumen {
   id: string;
   status: "normal" | "atencion" | "sin_datos";
   stale: boolean;
+  /** ISO de la última lectura. */
+  ultima?: string;
 }
 
 export function Kpis({

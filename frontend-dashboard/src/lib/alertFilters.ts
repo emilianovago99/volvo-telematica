@@ -117,13 +117,14 @@ function celda(v: unknown): string {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
+/** Filas → CSV. BOM para que Excel detecte UTF-8 (acentos, CO₂). */
+export const csv = (filas: unknown[][]): string => "﻿" + filas.map((f) => f.map(celda).join(",")).join("\r\n");
+
 export function alertasCsv(alerts: AlertEvent[], empresaDe: (bus: string) => string): string {
-  const filas = [
+  return csv([
     ["fecha", "unidad", "empresa", "severidad", "codigo", "alerta", "valor"],
     ...alerts.map((a) => [a.creada_en, a.bus_id, empresaDe(a.bus_id), a.severidad, a.tipo, a.mensaje, a.valor ?? ""]),
-  ];
-  // BOM para que Excel detecte UTF-8 (acentos, CO₂).
-  return "﻿" + filas.map((f) => f.map(celda).join(",")).join("\r\n");
+  ]);
 }
 
 export function descargar(nombre: string, contenido: string, tipo = "text/csv;charset=utf-8") {

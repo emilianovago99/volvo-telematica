@@ -15,7 +15,9 @@ import {
   type Periodo,
 } from "../../lib/alertFilters";
 import type { EmpresaVista } from "../../lib/empresas";
-import type { WidgetItem } from "../../lib/layout";
+import type { Modelo } from "../../lib/flota";
+import type { PestanaId, WidgetItem } from "../../lib/layout";
+import { metricasPorModelo, reporteModelosCsv } from "../../lib/modelos";
 import type { SensorKey } from "../../lib/sensors";
 import type { AlertEvent, SecurityEvent, TelemetryEvent } from "../../types/telemetry";
 import { AlertFilters } from "../AlertFilters";
@@ -37,6 +39,9 @@ import {
 } from "./FleetWidgets";
 import { Conectividad, Estadisticas, Historico, HORAS_OPCIONES, SelectorSensor, sensoresEn } from "./UnitWidgets";
 import { IngenieriaPanel } from "./Ingenieria";
+import { DIAS_INICIO, InicioResponsable, InicioTecnico } from "./Inicio";
+import { ComparativaModelos } from "./Modelos";
+import { planReemplazosCsv, VidaResumen } from "./VidaResumen";
 import { DesgasteUnidad, VidaUtilFlota } from "./VidaUtil";
 import type { WidgetView } from "./WidgetGrid";
 
@@ -71,19 +76,91 @@ export interface FlotaCtx {
   registraCambios: boolean;
   /** Vista Ingeniería (solo técnico). */
   ingenieria: IngenieriaApi;
+  modeloDe: (bus: string) => Modelo;
+  /** Cambia de pestaña (capa 2). */
+  onTab: (id: PestanaId) => void;
+  /** Lleva a la pestaña que contiene ese widget (p. ej. la bitácora al filtrarla desde otro panel). */
+  mostrar: (widgetId: string) => void;
+  /** Empresa filtrada por el técnico (si la hay). */
+  empresaFiltro?: EmpresaVista;
 }
 
+/** Botón de exportación en el encabezado de un panel. */
+const BotonExportar = ({ onClick, label = "Exportar CSV" }: { onClick: () => void; label?: string }) => (
+  <button
+    onClick={onClick}
+    className="h-8 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-ink transition-colors duration-200 hover:bg-canvas"
+  >
+    {label}
+  </button>
+);
+
 /** Aplica un filtro a la bitácora (mostrándola si estaba oculta) y la lleva a la vista. */
-export function filtrarBitacora(layout: LayoutApi, patch: Partial<AlertFilter>) {
+export function filtrarBitacora(layout: LayoutApi, patch: Partial<AlertFilter>, mostrar?: (widgetId: string) => void) {
   const actual = layout.items.find((i) => i.id === "bitacora");
   const f = { ...filtroDesdeConfig(actual?.config), ...patch };
   layout.setItems(layout.items.map((i) => (i.id === "bitacora" ? { ...i, visible: true, config: { ...i.config, ...filtroAConfig(f) } } : i)));
-  requestAnimationFrame(() => document.getElementById("widget-bitacora")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  mostrar?.("bitacora");
+  // Dos cuadros: la pestaña de la bitácora puede montarse en este mismo cambio.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => document.getElementById("widget-bitacora")?.scrollIntoView({ behavior: "smooth", block: "start" })),
+  );
 }
 
 export function renderFlota(item: WidgetItem, c: FlotaCtx): WidgetView | null {
   const setPeriodo = (p: Periodo) => c.layout.setConfig(item.id, { periodo: p });
   switch (item.id) {
+    case "inicio": {
+      if (!c.tecnico) {
+        return { body: <InicioResponsable
+              units={c.units}
+              porBus={c.porBus}
+              alerts={c.alerts}
+              now={c.now}
+              onOpen={c.onOpen}
+              onTab={c.onTab}
+              vida={c.vida.datos}
+            /> };
+      }
+      const exportar = () =>
+        descargar(
+          `reporte-modelos-${fechaArchivo()}.csv`,
+          reporteModelosCsv(metricasPorModelo(c.units, c.alerts, c.modeloDe, c.now, DIAS_INICIO), DIAS_INICIO),
+        );
+      return {
+        meta: <span className="text-xs text-muted">últimos {DIAS_INICIO} días</span>,
+        action: c.exportar ? <BotonExportar onClick={exportar} label="Exportar reporte" /> : undefined,
+        body: (
+          <InicioTecnico
+            units={c.units}
+            alerts={c.alerts}
+            now={c.now}
+            modeloDe={c.modeloDe}
+            bloqueados={c.seguridad.bloqueados}
+            empresa={c.empresaFiltro}
+            onTab={c.onTab}
+            vida={c.vida.datos}
+          />
+        ),
+      };
+    }
+    case "modelos": {
+      if (!c.tecnico) return null;
+      const p = periodoDe(item, "7d");
+      const dias = p === "7d" ? 7 : 1;
+      const metricas = metricasPorModelo(c.units, c.alerts, c.modeloDe, c.now, dias);
+      return {
+        action: (
+          <div className="flex flex-wrap items-center gap-2">
+            <PeriodoToggle value={p} options={PERIODO_CORTO} onChange={setPeriodo} />
+            {c.exportar && (
+              <BotonExportar onClick={() => descargar(`reporte-modelos-${fechaArchivo()}.csv`, reporteModelosCsv(metricas, dias))} />
+            )}
+          </div>
+        ),
+        body: <ComparativaModelos metricas={metricas} dias={dias} />,
+      };
+    }
     case "kpis":
       return {
         body: (
@@ -92,7 +169,7 @@ export function renderFlota(item: WidgetItem, c: FlotaCtx): WidgetView | null {
             alerts={c.alerts}
             now={c.now}
             bloqueados={c.tecnico && c.global ? c.seguridad.bloqueados : undefined}
-            onFiltrar={(f) => filtrarBitacora(c.layout, { tipo: "", empresa: "", bus: "", texto: "", ...f })}
+            onFiltrar={(f) => filtrarBitacora(c.layout, { tipo: "", empresa: "", bus: "", texto: "", ...f }, c.mostrar)}
           />
         ),
       };
@@ -136,7 +213,7 @@ export function renderFlota(item: WidgetItem, c: FlotaCtx): WidgetView | null {
             periodo={p}
             now={c.now}
             seleccion={sel}
-            onSelect={(tipo) => filtrarBitacora(c.layout, { tipo: tipo === sel ? "" : tipo, periodo: p })}
+            onSelect={(tipo) => filtrarBitacora(c.layout, { tipo: tipo === sel ? "" : tipo, periodo: p }, c.mostrar)}
           />
         ),
       };
@@ -174,6 +251,34 @@ export function renderFlota(item: WidgetItem, c: FlotaCtx): WidgetView | null {
             />
             <FleetLog alerts={rows} empresaDe={c.empresaDe} onOpen={c.onOpen} now={c.now} />
           </>
+        ),
+      };
+    }
+    case "vida_resumen": {
+      if (!c.tecnico) return null;
+      const ids = new Set(c.units.map((u) => u.id));
+      const datos = c.vida.datos.filter((v) => ids.has(v.bus_id));
+      return {
+        meta: <span className="text-xs text-muted">80 % aviso · 90 % cambio</span>,
+        action: c.exportar && datos.length > 0 && (
+          <BotonExportar
+            label="Exportar plan de reemplazos"
+            onClick={() => descargar(`plan-reemplazos-${fechaArchivo()}.csv`, planReemplazosCsv(datos, c.now))}
+          />
+        ),
+        body: (
+          <VidaResumen
+            datos={datos}
+            cargando={c.vida.cargando}
+            error={c.vida.error}
+            now={c.now}
+            onDetalle={() => {
+              c.layout.setVisible("vida_util", true);
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => document.getElementById("widget-vida_util")?.scrollIntoView({ behavior: "smooth", block: "start" })),
+              );
+            }}
+          />
         ),
       };
     }
@@ -218,8 +323,8 @@ export function renderFlota(item: WidgetItem, c: FlotaCtx): WidgetView | null {
       };
     }
     case "ciberseguridad":
-      // Solo técnicos y en la vista global: el backend solo envía estos eventos a ese rol.
-      if (!c.tecnico || !c.global) return null;
+      // Solo técnicos: el backend solo envía estos eventos a ese rol. Son globales (no se filtran por empresa).
+      if (!c.tecnico) return null;
       return {
         meta: (
           <span className="text-xs text-muted">
