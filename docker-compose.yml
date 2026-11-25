@@ -95,9 +95,9 @@ services:
       APP_RESUMEN_DIARIO_HORA: ${RESUMEN_DIARIO_HORA:-7}
       APP_RESUMEN_TECNICO_HORA: ${RESUMEN_TECNICO_HORA:-8}
       APP_NOTIF_ENFRIAMIENTO_S: ${NOTIF_ENFRIAMIENTO_S:-3600}
-      # Tanque de la demo (app/calibracion.py): el sensor queda 6 cm arriba del tanque; vacío = 11 cm de
-      # distancia (el equipo manda 78.8) y lleno = 6 cm (manda 88.4: su escala es 100 − 1.93 × cm).
-      APP_CALIBRACION_NIVEL: ${CALIBRACION_NIVEL:-VOLVO-9800-01=78.8:88.4}
+      # Tanque de la demo (app/calibracion.py): el equipo manda la DISTANCIA del ultrasónico en cm (tope 20).
+      # El sensor queda 6 cm arriba del tanque: vacío = 11 cm → 0 %, lleno = 6 cm → 100 % (1 cm de agua = 20 %).
+      APP_CALIBRACION_NIVEL: ${CALIBRACION_NIVEL:-VOLVO-9800-01=11:6}
       APP_ZONA_HORARIA: ${TZ:-America/Mexico_City}
       TZ: ${TZ:-UTC}
     volumes:

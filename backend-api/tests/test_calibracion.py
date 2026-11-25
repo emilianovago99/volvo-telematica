@@ -31,6 +31,16 @@ def test_tanque_demo_6_cm_arriba():
     assert 48 <= pct(8.5) <= 52  # 2.5 de 5 cm de agua: medio tanque
 
 
+def test_equipo_manda_distancia_en_cm():
+    # El equipo ahora manda la distancia del ultrasónico en cm (tope 20 sin eco). Vacío = 11 cm, lleno = 6 cm.
+    cal = calibracion.leer("VOLVO-9800-01=11:6")
+    pct = lambda cm: calibracion.aplicar(_msg(wc_nivel_pct=cm, ac_temp_c=20), cal).sensores.wc_nivel_pct  # noqa: E731
+    assert pct(11) == 0 and pct(6) == 100 and pct(8.5) == 50
+    assert pct(10) == 20 and pct(9.7) == 26
+    assert pct(20) == 0     # nada enfrente (tope del equipo): vacío, no se descarta
+    assert pct(5) == 100    # mano encima / agua por arriba del borde
+
+
 def test_vacio_actual_es_cero_y_escala_lineal():
     assert calibracion.aplicar(_msg(wc_nivel_pct=78.8, ac_temp_c=21.8), CAL).sensores.wc_nivel_pct == 0
     assert calibracion.aplicar(_msg(wc_nivel_pct=89.4, ac_temp_c=21.8), CAL).sensores.wc_nivel_pct == 50

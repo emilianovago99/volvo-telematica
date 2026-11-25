@@ -1,10 +1,10 @@
 """Calibración del nivel de agua (wc_nivel_pct) por unidad, en el servidor.
 
-El HC-SR04 mide distancia; el equipo la convierte a % con su propia escala (100 − 1.93 × cm). En la demo el
-sensor queda 6 cm arriba del tanque: vacío = 11 cm (llega 78.8) y lleno = 6 cm (llegaría 88.4). Mientras se
-corrige en el equipo, aquí se re-escala con esos dos puntos, en la escala que MANDA el equipo:
+El HC-SR04 mide distancia y el equipo de la demo la manda tal cual, en cm (tope 20 sin eco). El sensor queda
+6 cm arriba del tanque: vacío = 11 cm y lleno = 6 cm. Aquí se convierte a % con esos dos puntos, en la escala
+que MANDA el equipo (los puntos pueden ir al revés: lleno < vacío):
 
-    APP_CALIBRACION_NIVEL="VOLVO-9800-01=78.8:88.4"     (unidad=vacío:lleno, varias separadas por coma)
+    APP_CALIBRACION_NIVEL="VOLVO-9800-01=11:6"     (unidad=vacío:lleno, varias separadas por coma)
 
     nivel real = (valor recibido − vacío) / (lleno − vacío) × 100, limitado a 0–100.
 
