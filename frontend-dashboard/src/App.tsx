@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EmpresaEditor, EmpresaSwitcher, EmpresaTag, type EmpresaItem } from "./components/EmpresaSwitcher";
-import { EstiloEditor } from "./components/EstiloEditor";
+import { EstilosDialog } from "./components/EstilosDialog";
 import { PermisosDialog } from "./components/PermisosDialog";
 import { AuditLog } from "./components/AuditLog";
 import { horasDe, renderFlota, renderUnidad } from "./components/dashboard/paneles";
@@ -12,6 +12,7 @@ import { TwinCard } from "./components/TwinCard";
 import { UnitSwitcher, type UnitItem } from "./components/UnitSwitcher";
 import { IconWarning } from "./components/icons";
 import { useDemoTelemetry } from "./hooks/useDemoTelemetry";
+import { useEstilos } from "./hooks/useEstilos";
 import { useLayout } from "./hooks/useLayout";
 import { useResumen, type Horas } from "./hooks/useResumen";
 import { useLiveTelemetry } from "./hooks/useLiveTelemetry";
@@ -53,8 +54,10 @@ function hayAtencion(history: TelemetryEvent[]): boolean {
 const empresaEnUrl = () => new URLSearchParams(location.hash.slice(1)).get("empresa") ?? undefined;
 
 function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
-  const { state, telemetry, alerts, securityEvents, accepted, blocked, modelos, perfiles, setPerfil, remoto, estilos, guardarEstilo } =
+  const { state, telemetry, alerts, securityEvents, accepted, blocked, modelos, perfiles, setPerfil, remoto, estilosVersion } =
     useTelemetry(user);
+  // Biblioteca de estilos del autobús (se recarga con el aviso en vivo del servidor).
+  const estilosApi = useEstilos(remoto, estilosVersion, user.username);
   const now = useNow();
   const [empresaSel, setEmpresaSel] = useState(empresaEnUrl);
   const [busSel, setBusSel] = useState<string>();
@@ -235,13 +238,12 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
 
       <AlertToasts alerts={alerts} onOpen={abrirUnidad} empresaDe={empresaDe} />
       {estiloAbierto && busId && empresaDe(busId) && (
-        <EstiloEditor
+        <EstilosDialog
           busId={busId}
           empresa={{ id: empresaDe(busId)!.id, nombre: empresaDe(busId)!.nombre }}
           modelo={modeloDe(busId, modelos[busId])}
-          estilos={estilos}
-          guardar={guardarEstilo}
-          compartido={remoto}
+          api={estilosApi}
+          tecnico={tecnico || !remoto}
           onClose={() => setEstiloAbierto(false)}
         />
       )}
@@ -319,7 +321,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
                   sensores={s}
                   estados={estados}
                   modelo={modeloDe(busId, modelos[busId])}
-                  librea={libreaPara(estilos, empresaDe(busId)?.id, busId)}
+                  librea={libreaPara(estilosApi.datos, empresaDe(busId)?.id, busId)}
                   onEstilo={puedeEstilo && empresaDe(busId) ? () => setEstiloAbierto(true) : undefined}
                   lectura={latest ? { seq: latest.seq, recibida: latest.received_at } : undefined}
                   stale={stale}

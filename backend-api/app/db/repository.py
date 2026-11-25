@@ -364,49 +364,182 @@ async def guardar_permisos_vista(
     return {**dict(row), "widgets": list(row["widgets"])}
 
 
-# ---------------------------------------------------------------- Estilo visual de los autobuses
+# ---------------------------------------------------------------- Biblioteca de estilos (gemelo 3D)
+
+_ESTILO_COLS = "id, nombre, empresa_id, estilo, creado_en, creado_por, actualizado_en, actualizado_por"
 
 
-async def estilos(db: Database, empresa_ids: Iterable[str], bus_ids: Iterable[str]) -> list[dict[str, Any]]:
+def _fila_estilo(r: Any) -> dict[str, Any]:
+    return {**dict(r), "estilo": _jsonb(r["estilo"])}
+
+
+async def biblioteca(db: Database, empresa_ids: Iterable[str]) -> list[dict[str, Any]]:
+    """Estilos vigentes visibles: los de todas las empresas y los de `empresa_ids`, con dónde se usan."""
+    rows = await db.reader.fetch(
+        f"""
+        SELECT {_ESTILO_COLS},
+               coalesce((SELECT array_agg(a.ambito || ':' || a.ref ORDER BY a.ambito, a.ref)
+                         FROM telematica.estilos a WHERE a.estilo_id = b.id), '{{}}') AS en_uso
+        FROM telematica.estilos_biblioteca b
+        WHERE b.eliminado_en IS NULL AND (b.empresa_id IS NULL OR b.empresa_id = ANY($1::text[]))
+        ORDER BY lower(b.nombre)
+        """,  # noqa: S608 — columnas fijas
+        list(empresa_ids),
+    )
+    return [{**_fila_estilo(r), "en_uso": list(r["en_uso"])} for r in rows]
+
+
+async def estilo_por_id(db: Database, estilo_id: int) -> dict[str, Any] | None:
+    r = await db.reader.fetchrow(
+        f"SELECT {_ESTILO_COLS} FROM telematica.estilos_biblioteca WHERE id = $1 AND eliminado_en IS NULL",  # noqa: S608
+        estilo_id,
+    )
+    return _fila_estilo(r) if r else None
+
+
+async def asignaciones(
+    db: Database, empresa_ids: Iterable[str], bus_ids: Iterable[str],
+) -> list[dict[str, Any]]:
     rows = await db.reader.fetch(
         """
-        SELECT ambito, ref, estilo, actualizado_en, actualizado_por FROM telematica.estilos
+        SELECT ambito, ref, estilo_id FROM telematica.estilos
         WHERE (ambito = 'empresa' AND ref = ANY($1::text[])) OR (ambito = 'bus' AND ref = ANY($2::text[]))
         """,
         list(empresa_ids), list(bus_ids),
     )
-    return [{**dict(r), "estilo": _jsonb(r["estilo"]) if r["estilo"] is not None else None} for r in rows]
+    return [dict(r) for r in rows]
 
 
-async def guardar_estilo(
-    db: Database, ambito: str, ref: str, estilo: dict[str, Any] | None, usuario: str, sujeto: str,
+async def _historial_estilo(con: Any, fila: Any, accion: str, usuario: str, sujeto: str) -> None:
+    await con.execute(
+        "INSERT INTO telematica.estilos_biblioteca_historial "
+        "(estilo_id, accion, cambiado_por, sujeto, nombre, estilo) VALUES ($1, $2, $3, $4, $5, $6::jsonb)",
+        fila["id"], accion, usuario, sujeto, fila["nombre"],
+        fila["estilo"] if isinstance(fila["estilo"], str) else json.dumps(fila["estilo"], ensure_ascii=False),
+    )
+
+
+async def crear_estilo(
+    db: Database, nombre: str, empresa_id: str | None, estilo: dict[str, Any], usuario: str, sujeto: str,
     auditoria: AuditEvent,
 ) -> dict[str, Any]:
-    """Guarda (o, con None, vuelve a heredar) el estilo de una empresa o unidad, con historial y auditoría
-    en la misma transacción."""
-    nuevo = None if estilo is None else json.dumps(estilo, ensure_ascii=False)
+    """Crea un estilo. Un nombre repetido en el mismo ámbito lanza asyncpg.UniqueViolationError."""
+    async with db.writer.acquire() as con, con.transaction():
+        r = await con.fetchrow(
+            f"""
+            INSERT INTO telematica.estilos_biblioteca
+                (nombre, empresa_id, estilo, creado_por, actualizado_por)
+            VALUES ($1, $2, $3::jsonb, $4, $4)
+            RETURNING {_ESTILO_COLS}
+            """,  # noqa: S608
+            nombre, empresa_id, json.dumps(estilo, ensure_ascii=False), usuario,
+        )
+        await _historial_estilo(con, r, "crear", usuario, sujeto)
+        auditoria.detalle.update({"estilo_id": r["id"], "nombre": nombre, "empresa_id": empresa_id})
+        await insert_audit(con, auditoria)
+    return _fila_estilo(r)
+
+
+async def editar_estilo(
+    db: Database, estilo_id: int, nombre: str | None, estilo: dict[str, Any] | None, accion: str,
+    usuario: str, sujeto: str, auditoria: AuditEvent,
+) -> dict[str, Any] | None:
+    """Cambia nombre y/o estilo (None = sin cambio). Devuelve None si el estilo no existe o está eliminado."""
+    async with db.writer.acquire() as con, con.transaction():
+        r = await con.fetchrow(
+            f"""
+            UPDATE telematica.estilos_biblioteca
+               SET nombre = coalesce($2, nombre), estilo = coalesce($3::jsonb, estilo),
+                   actualizado_en = now(), actualizado_por = $4
+             WHERE id = $1 AND eliminado_en IS NULL
+            RETURNING {_ESTILO_COLS}
+            """,  # noqa: S608
+            estilo_id, nombre, None if estilo is None else json.dumps(estilo, ensure_ascii=False), usuario,
+        )
+        if r is None:
+            return None
+        await _historial_estilo(con, r, accion, usuario, sujeto)
+        auditoria.detalle.update({"estilo_id": estilo_id, "accion": accion, "nombre": r["nombre"]})
+        await insert_audit(con, auditoria)
+    return _fila_estilo(r)
+
+
+async def eliminar_estilo(
+    db: Database, estilo_id: int, usuario: str, sujeto: str, auditoria: AuditEvent,
+) -> list[str] | None:
+    """Eliminación lógica: deja de usarse (las unidades/empresas vuelven a heredar). Devuelve a quiénes se
+    les quitó ('bus:…' / 'empresa:…') o None si no existía."""
+    async with db.writer.acquire() as con, con.transaction():
+        r = await con.fetchrow(
+            f"""
+            UPDATE telematica.estilos_biblioteca
+               SET eliminado_en = now(), actualizado_en = now(), actualizado_por = $2
+             WHERE id = $1 AND eliminado_en IS NULL
+            RETURNING {_ESTILO_COLS}
+            """,  # noqa: S608
+            estilo_id, usuario,
+        )
+        if r is None:
+            return None
+        quitados = await con.fetch(
+            "UPDATE telematica.estilos SET estilo_id = NULL, actualizado_en = now(), actualizado_por = $2 "
+            "WHERE estilo_id = $1 RETURNING ambito, ref",
+            estilo_id, usuario,
+        )
+        await _historial_estilo(con, r, "eliminar", usuario, sujeto)
+        afectados = [f"{q['ambito']}:{q['ref']}" for q in quitados]
+        auditoria.detalle.update({"estilo_id": estilo_id, "nombre": r["nombre"], "quitado_de": afectados})
+        await insert_audit(con, auditoria)
+    return afectados
+
+
+async def asignar_estilo(
+    db: Database, ambito: str, ref: str, estilo_id: int | None, usuario: str, sujeto: str,
+    auditoria: AuditEvent,
+) -> dict[str, Any]:
     async with db.writer.acquire() as con, con.transaction():
         await con.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", f"estilo:{ambito}:{ref}")
         antes = await con.fetchval(
-            "SELECT estilo FROM telematica.estilos WHERE ambito = $1 AND ref = $2 FOR UPDATE", ambito, ref,
+            "SELECT estilo_id FROM telematica.estilos WHERE ambito = $1 AND ref = $2 FOR UPDATE", ambito, ref,
         )
-        row = await con.fetchrow(
+        await con.execute(
             """
-            INSERT INTO telematica.estilos (ambito, ref, estilo, actualizado_en, actualizado_por)
-            VALUES ($1, $2, $3::jsonb, now(), $4)
+            INSERT INTO telematica.estilos (ambito, ref, estilo_id, actualizado_en, actualizado_por)
+            VALUES ($1, $2, $3, now(), $4)
             ON CONFLICT (ambito, ref) DO UPDATE
-               SET estilo = EXCLUDED.estilo, actualizado_en = EXCLUDED.actualizado_en,
+               SET estilo_id = EXCLUDED.estilo_id, actualizado_en = EXCLUDED.actualizado_en,
                    actualizado_por = EXCLUDED.actualizado_por
-            RETURNING ambito, ref, estilo, actualizado_en, actualizado_por
             """,
-            ambito, ref, nuevo, usuario,
+            ambito, ref, estilo_id, usuario,
         )
         await con.execute(
             "INSERT INTO telematica.estilos_historial (ambito, ref, cambiado_por, sujeto, antes, despues) "
             "VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb)",
             ambito, ref, usuario, sujeto,
-            antes if isinstance(antes, str) or antes is None else json.dumps(antes), nuevo,
+            json.dumps({"estilo_id": antes}), json.dumps({"estilo_id": estilo_id}),
         )
-        auditoria.detalle.update({"ambito": ambito, "ref": ref, "heredar": estilo is None})
+        auditoria.detalle.update({"ambito": ambito, "ref": ref, "estilo_id": estilo_id, "antes": antes})
         await insert_audit(con, auditoria)
-    return {**dict(row), "estilo": _jsonb(row["estilo"]) if row["estilo"] is not None else None}
+    return {"ambito": ambito, "ref": ref, "estilo_id": estilo_id}
+
+
+async def versiones_estilo(db: Database, estilo_id: int, limite: int = 30) -> list[dict[str, Any]]:
+    """Historial del estilo, más reciente primero. Sin el arte (pesa): solo si tenía y los colores."""
+    rows = await db.reader.fetch(
+        """
+        SELECT id, accion, cambiado_en, cambiado_por, nombre, estilo - 'arte' AS resumen,
+               (estilo ? 'arte' AND estilo->>'arte' IS NOT NULL) AS tiene_arte
+        FROM telematica.estilos_biblioteca_historial
+        WHERE estilo_id = $1 ORDER BY id DESC LIMIT $2
+        """,
+        estilo_id, limite,
+    )
+    return [{**dict(r), "resumen": _jsonb(r["resumen"])} for r in rows]
+
+
+async def version_estilo(db: Database, estilo_id: int, version_id: int) -> dict[str, Any] | None:
+    r = await db.reader.fetchrow(
+        "SELECT nombre, estilo FROM telematica.estilos_biblioteca_historial WHERE id = $1 AND estilo_id = $2",
+        version_id, estilo_id,
+    )
+    return {"nombre": r["nombre"], "estilo": _jsonb(r["estilo"])} if r else None

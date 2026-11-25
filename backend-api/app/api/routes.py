@@ -12,7 +12,15 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.contracts import EmpresaPerfil, EmpresaPerfilCambio, EstiloCambio, EstiloEvento, LiveEnvelope
+from app.contracts import (
+    AsignacionCambio,
+    EmpresaPerfil,
+    EmpresaPerfilCambio,
+    EstiloCrear,
+    EstiloEditar,
+    EstilosCambiaron,
+    LiveEnvelope,
+)
 from app.db import audit, repository
 from app.db.pool import Database
 from app.security import permisos
@@ -396,69 +404,196 @@ async def restablecer_permisos_cuenta(
     }
 
 
-# ---------------------------------------------------------------- Estilo visual de los autobuses
+# ---------------------------------------------------------------- Biblioteca de estilos (gemelo 3D)
+# Técnico: crea estilos para todas las empresas (o para una), edita cualquiera y asigna en cualquier empresa.
+# Responsable: crea, edita y asigna estilos de SU empresa; usa los de todas las empresas sin editarlos.
+# Chofer: solo ve.
+
+SIN_MIGRAR = "La base de datos no tiene la biblioteca de estilos: aplica las migraciones (make migrar)."
 
 
-SIN_MIGRAR = "La base de datos no tiene la tabla de estilos: aplica las migraciones (make migrar)."
+def _repetido(nombre: str | None) -> str:
+    return f"Ya existe un estilo llamado «{nombre}»"
 
 
 def _empresa_de_bus(auth: AuthService, bus_id: str) -> str | None:
     return next((e.id for e in auth.assignments.empresas.values() if bus_id in e.buses), None)
 
 
-def _puede_editar_estilo(user: Principal, empresa_id: str) -> bool:
-    """Técnico: cualquier empresa. Responsable: la suya. Chofer: no."""
+def _empresas_visibles(user: Principal, auth: AuthService) -> list[str]:
+    return list(auth.assignments.empresas) if user.role == "tecnico" else [e.id for e in user.empresas]
+
+
+def _puede_asignar(user: Principal, empresa_id: str) -> bool:
     if user.role == "tecnico":
         return True
     return user.role == "responsable" and any(e.id == empresa_id for e in user.empresas)
 
 
-@router.get("/estilos")
-async def listar_estilos(user: User, db: Db) -> dict:
-    """Estilos guardados de las empresas y unidades visibles. Lo no guardado hereda (unidad → empresa →
-    estilo predeterminado del dashboard)."""
-    try:
-        filas = await repository.estilos(db, [e.id for e in user.empresas], sorted(user.buses))
-    except asyncpg.UndefinedTableError:
-        logger.error("Falta telematica.estilos: ejecutar database/init/06_estilos.sql")
-        raise HTTPException(status_code=503, detail=SIN_MIGRAR) from None
-    salida: dict[str, dict] = {"empresas": {}, "buses": {}}
-    for f in filas:
-        destino = salida["empresas"] if f["ambito"] == "empresa" else salida["buses"]
-        destino[f["ref"]] = {k: f[k] for k in ("estilo", "actualizado_en", "actualizado_por")}
-    return salida
+def _puede_gestionar(user: Principal, estilo: dict) -> bool:
+    """Editar, renombrar o eliminar: técnico cualquiera; responsable solo los de su empresa."""
+    if user.role == "tecnico":
+        return True
+    return user.role == "responsable" and estilo["empresa_id"] is not None and any(
+        e.id == estilo["empresa_id"] for e in user.empresas
+    )
 
 
-@router.put("/estilos/{ambito}/{ref}")
-async def guardar_estilo(
-    ambito: str, ref: str, cambio: EstiloCambio, request: Request, user: User, db: Db
-) -> dict:
-    """Guarda el estilo de una empresa (`ambito=empresa`) o de una unidad (`ambito=bus`) para TODOS los
-    usuarios. `estilo: null` vuelve a heredar. Se difunde en vivo a quienes ven esa empresa."""
+def _origen_valido(request: Request) -> AuthService:
     auth: AuthService = request.app.state.auth
     if request.headers.get("origin") != auth.settings.public_origin:
         raise HTTPException(status_code=403, detail="Origen inválido")
+    return auth
+
+
+async def _avisar(request: Request, empresa_id: str | None) -> None:
+    """Pide a los navegadores afectados que vuelvan a cargar los estilos."""
+    evento = EstilosCambiaron(empresas=None if empresa_id is None else [empresa_id])
+    await request.app.state.ws.broadcast(LiveEnvelope(type="estilos", data=evento))
+
+
+async def _estilo_gestionable(db: Database, user: Principal, estilo_id: int) -> dict:
+    estilo = await repository.estilo_por_id(db, estilo_id)
+    if estilo is None:
+        raise HTTPException(status_code=404, detail="Estilo no encontrado")
+    if not _puede_gestionar(user, estilo):
+        raise HTTPException(status_code=403, detail="No puedes modificar este estilo")
+    return estilo
+
+
+@router.get("/estilos")
+async def listar_estilos(request: Request, user: User, db: Db) -> dict:
+    """Biblioteca visible (con dónde se usa cada estilo y si el usuario puede gestionarlo) y asignaciones de
+    sus empresas y unidades. Lo no asignado hereda: unidad → empresa → estilo predeterminado del dashboard."""
+    auth: AuthService = request.app.state.auth
+    empresas = _empresas_visibles(user, auth)
+    try:
+        lib = await repository.biblioteca(db, empresas)
+        asig = await repository.asignaciones(db, [e.id for e in user.empresas], sorted(user.buses))
+    except asyncpg.UndefinedTableError:
+        logger.error("Falta la biblioteca de estilos: ejecutar database/init/07_biblioteca_estilos.sql")
+        raise HTTPException(status_code=503, detail=SIN_MIGRAR) from None
+    salida: dict = {"biblioteca": [], "asignaciones": {"empresas": {}, "buses": {}}}
+    for e in lib:
+        salida["biblioteca"].append({**e, "gestionable": _puede_gestionar(user, e)})
+    for a in asig:
+        salida["asignaciones"]["empresas" if a["ambito"] == "empresa" else "buses"][a["ref"]] = a["estilo_id"]
+    return salida
+
+
+@router.post("/estilos/biblioteca", status_code=201)
+async def crear_estilo(cuerpo: EstiloCrear, request: Request, user: User, db: Db) -> dict:
+    auth = _origen_valido(request)
+    if user.role == "tecnico":
+        empresa_id = cuerpo.empresa_id
+        if empresa_id is not None and empresa_id not in auth.assignments.empresas:
+            raise HTTPException(status_code=404, detail="Empresa no encontrada")
+    elif user.role == "responsable" and user.empresas:
+        empresa_id = user.empresas[0].id  # siempre de su empresa
+    else:
+        raise HTTPException(status_code=403, detail="No puedes crear estilos")
+    try:
+        r = await repository.crear_estilo(
+            db, cuerpo.nombre, empresa_id, cuerpo.estilo.model_dump(), user.username, user.subject,
+            request.state.audit_event,
+        )
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(status_code=409, detail=_repetido(cuerpo.nombre)) from None
+    request.state.audit_saved = True
+    logger.info("Estilo %s «%s» creado por %s", r["id"], r["nombre"], user.username)
+    await _avisar(request, empresa_id)
+    return r
+
+
+@router.put("/estilos/biblioteca/{estilo_id}")
+async def editar_estilo(estilo_id: int, cambio: EstiloEditar, request: Request, user: User, db: Db) -> dict:
+    """Renombra y/o cambia el estilo: se aplica a TODAS las unidades y empresas que lo usan."""
+    _origen_valido(request)
+    if cambio.nombre is None and cambio.estilo is None:
+        raise HTTPException(status_code=422, detail="Sin cambios")
+    actual = await _estilo_gestionable(db, user, estilo_id)
+    accion = "renombrar" if cambio.estilo is None else "editar"
+    try:
+        r = await repository.editar_estilo(
+            db, estilo_id, cambio.nombre, cambio.estilo.model_dump() if cambio.estilo else None, accion,
+            user.username, user.subject, request.state.audit_event,
+        )
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(status_code=409, detail=_repetido(cambio.nombre)) from None
+    if r is None:
+        raise HTTPException(status_code=404, detail="Estilo no encontrado")
+    request.state.audit_saved = True
+    await _avisar(request, actual["empresa_id"])
+    return r
+
+
+@router.delete("/estilos/biblioteca/{estilo_id}")
+async def eliminar_estilo(estilo_id: int, request: Request, user: User, db: Db) -> dict:
+    """Eliminación lógica: quienes lo usaban vuelven a heredar. El historial se conserva."""
+    _origen_valido(request)
+    actual = await _estilo_gestionable(db, user, estilo_id)
+    quitados = await repository.eliminar_estilo(
+        db, estilo_id, user.username, user.subject, request.state.audit_event,
+    )
+    if quitados is None:
+        raise HTTPException(status_code=404, detail="Estilo no encontrado")
+    request.state.audit_saved = True
+    logger.info("Estilo %s eliminado por %s (lo usaban: %s)", estilo_id, user.username, quitados)
+    await _avisar(request, actual["empresa_id"])
+    return {"eliminado": estilo_id, "quitado_de": quitados}
+
+
+@router.get("/estilos/biblioteca/{estilo_id}/versiones")
+async def versiones_estilo(estilo_id: int, user: User, db: Db) -> list[dict]:
+    await _estilo_gestionable(db, user, estilo_id)
+    return await repository.versiones_estilo(db, estilo_id)
+
+
+@router.post("/estilos/biblioteca/{estilo_id}/versiones/{version_id}/restaurar")
+async def restaurar_version(estilo_id: int, version_id: int, request: Request, user: User, db: Db) -> dict:
+    """Vuelve a una versión anterior (nombre y estilo); queda como una versión nueva en el historial."""
+    _origen_valido(request)
+    actual = await _estilo_gestionable(db, user, estilo_id)
+    version = await repository.version_estilo(db, estilo_id, version_id)
+    if version is None:
+        raise HTTPException(status_code=404, detail="Versión no encontrada")
+    try:
+        r = await repository.editar_estilo(
+            db, estilo_id, version["nombre"], version["estilo"], "restaurar", user.username, user.subject,
+            request.state.audit_event,
+        )
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(status_code=409, detail="Otro estilo ya usa el nombre de esa versión") from None
+    if r is None:
+        raise HTTPException(status_code=404, detail="Estilo no encontrado")
+    request.state.audit_saved = True
+    await _avisar(request, actual["empresa_id"])
+    return r
+
+
+@router.put("/estilos/{ambito}/{ref}")
+async def asignar_estilo(
+    ambito: Literal["empresa", "bus"], ref: str, cambio: AsignacionCambio,
+    request: Request, user: User, db: Db,
+) -> dict:
+    """Qué estilo de la biblioteca usa una empresa o una unidad (null = heredar)."""
+    auth = _origen_valido(request)
     if ambito == "empresa":
         empresa_id = ref if ref in auth.assignments.empresas else None
-    elif ambito == "bus":
-        empresa_id = _empresa_de_bus(auth, ref)
     else:
-        raise HTTPException(status_code=404, detail="Ámbito no encontrado")
+        empresa_id = _empresa_de_bus(auth, ref)
     if empresa_id is None:
         raise HTTPException(status_code=404, detail="Empresa o unidad no encontrada")
-    if not _puede_editar_estilo(user, empresa_id):
+    if not _puede_asignar(user, empresa_id):
         raise HTTPException(status_code=403, detail="No puedes cambiar el estilo de esa empresa")
-
-    estilo = cambio.estilo.model_dump() if cambio.estilo else None
-    try:
-        r = await repository.guardar_estilo(
-            db, ambito, ref, estilo, user.username, user.subject, request.state.audit_event,
-        )
-    except asyncpg.UndefinedTableError:
-        logger.error("Falta telematica.estilos: ejecutar database/init/06_estilos.sql")
-        raise HTTPException(status_code=503, detail=SIN_MIGRAR) from None
+    if cambio.estilo_id is not None:
+        estilo = await repository.estilo_por_id(db, cambio.estilo_id)
+        # Solo estilos vigentes y disponibles para esa empresa (de todas las empresas o de ella misma).
+        if estilo is None or estilo["empresa_id"] not in (None, empresa_id):
+            raise HTTPException(status_code=422, detail="Ese estilo no está disponible para esta empresa")
+    r = await repository.asignar_estilo(
+        db, ambito, ref, cambio.estilo_id, user.username, user.subject, request.state.audit_event,
+    )
     request.state.audit_saved = True
-    logger.info("Estilo de %s %s cambiado por %s", ambito, ref, user.username)
-    evento = EstiloEvento(empresa_id=empresa_id, **r)
-    await request.app.state.ws.broadcast(LiveEnvelope(type="estilo", data=evento))
+    await _avisar(request, empresa_id)
     return r

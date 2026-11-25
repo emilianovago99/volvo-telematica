@@ -1,4 +1,4 @@
-import type { EstiloBus, EstiloGuardado } from "../types/telemetry";
+import type { EstiloBus, EstiloLib, EstilosDatos } from "../types/telemetry";
 
 // Configuración visual de la flota: modelo de cada autobús y librea de cada empresa.
 //
@@ -158,23 +158,22 @@ export function estiloALibrea(e: EstiloBus): Librea {
   };
 }
 
-export interface EstilosFlota {
-  empresas: Record<string, EstiloGuardado>;
-  buses: Record<string, EstiloGuardado>;
-}
+export type { EstilosDatos };
+export const ESTILOS_VACIOS: EstilosDatos = { biblioteca: [], asignaciones: { empresas: {}, buses: {} } };
 
-/** Estilo efectivo de una unidad y de dónde viene. */
+/** Estilo efectivo de una unidad y de dónde viene (unidad → su empresa → predeterminado de la empresa). */
 export function estiloEfectivo(
-  estilos: EstilosFlota,
+  datos: EstilosDatos,
   empresaId: string | undefined,
   busId: string | undefined,
-): { estilo: EstiloBus; origen: "unidad" | "empresa" | "predeterminado" } {
-  const propio = busId ? estilos.buses[busId]?.estilo : null;
-  if (propio) return { estilo: propio, origen: "unidad" };
-  const deEmpresa = empresaId ? estilos.empresas[empresaId]?.estilo : null;
-  if (deEmpresa) return { estilo: deEmpresa, origen: "empresa" };
+): { estilo: EstiloBus; origen: "unidad" | "empresa" | "predeterminado"; lib?: EstiloLib } {
+  const porId = (id: number | null | undefined) => (id == null ? undefined : datos.biblioteca.find((e) => e.id === id));
+  const deUnidad = busId ? porId(datos.asignaciones.buses[busId]) : undefined;
+  if (deUnidad) return { estilo: deUnidad.estilo, origen: "unidad", lib: deUnidad };
+  const deEmpresa = empresaId ? porId(datos.asignaciones.empresas[empresaId]) : undefined;
+  if (deEmpresa) return { estilo: deEmpresa.estilo, origen: "empresa", lib: deEmpresa };
   return { estilo: libreaAEstilo(libreaDe(empresaId)), origen: "predeterminado" };
 }
 
-export const libreaPara = (estilos: EstilosFlota, empresaId: string | undefined, busId: string | undefined): Librea =>
-  estiloALibrea(estiloEfectivo(estilos, empresaId, busId).estilo);
+export const libreaPara = (datos: EstilosDatos, empresaId: string | undefined, busId: string | undefined): Librea =>
+  estiloALibrea(estiloEfectivo(datos, empresaId, busId).estilo);
