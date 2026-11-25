@@ -23,7 +23,8 @@ def test_signing_modules_are_identical():
 
 
 def test_edge_matches_prototype_vector():
-    vec = json.loads((ROOT.parent / "shared/contracts/test-vectors/telemetry_valid_prototipo.json").read_text())
+    ruta = ROOT.parent / "shared/contracts/test-vectors/telemetry_valid_prototipo.json"
+    vec = json.loads(ruta.read_text())
     msg = {k: v for k, v in vec["message"].items() if k != "signature"}
     assert canonical_bytes(msg).decode() == vec["canonical"]
     assert compute_signature(msg, bytes.fromhex(vec["key_hex"])) == vec["message"]["signature"]

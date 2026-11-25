@@ -104,10 +104,6 @@ async def ws_live(websocket: WebSocket) -> None:
             await insert_audit(db.writer, event)
         except (OSError, asyncpg.PostgresError, TimeoutError):
             logging.getLogger(__name__).exception("No se pudo auditar el rechazo WebSocket")
-    if not token or websocket.headers.get("origin") != auth.settings.public_origin or not auth.session(token):
-        await websocket.close(code=1008)
-        return
-    if not await manager.connect(websocket, token):
         return
     try:
         while True:

@@ -9,6 +9,7 @@
   "defaultLocale": "es",
   "registrationAllowed": false,
   "resetPasswordAllowed": false,
+  "accessCodeLifespanLogin": 300,
   "bruteForceProtected": true,
   "permanentLockout": false,
   "failureFactor": 5,
@@ -21,8 +22,6 @@
   "otpPolicyAlgorithm": "HmacSHA1",
   "otpPolicyDigits": 6,
   "otpPolicyPeriod": 30,
-  "registrationAllowed": false,
-  "resetPasswordAllowed": false,
   "groups": [
     { "name": "tecnicos-volvo" },
     { "name": "responsables" },
@@ -37,8 +36,6 @@
       "directAccessGrantsEnabled": false,
       "redirectUris": ["${PUBLIC_ORIGIN}/api/auth/callback"],
       "webOrigins": ["${PUBLIC_ORIGIN}"],
-      "redirectUris": ["https://localhost/api/auth/callback"],
-      "webOrigins": ["https://localhost"],
       "attributes": { "pkce.code.challenge.method": "S256" },
       "protocolMappers": [
         {

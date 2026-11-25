@@ -37,7 +37,7 @@ catálogo está listo de punta a punta (contrato, BD, dashboard y 3D) para cuand
 | Contrato (`shared/contracts/telemetry.schema.json`) | `sensores` sin `required`, con `minProperties: 1`; sigue `additionalProperties: false`. Vector nuevo `telemetry_valid_prototipo.json` (3 sensores, firmado). |
 | Backend (`app/contracts.py`) | Campos opcionales; rechaza lectura vacía, `null` explícito y claves fuera del catálogo (`esquema_invalido`). `Sensores.instalados()` devuelve solo los presentes. La difusión por `/ws/live` omite los ausentes (`exclude_none`). |
 | Alertas (`app/alerts/rules.py`) | Umbrales de los sensores nuevos. Las reglas siguen pendientes (TODO del equipo Backend); cada una debe evaluarse solo si su sensor viene en la lectura. |
-| Base de datos (`01_schema.sql`) | 6 columnas nuevas, todas con `CHECK` de rango y admitiendo `NULL`. **Requiere recrear el volumen de PostgreSQL** (`docker compose down -v`), porque es un script de inicialización y no una migración. |
+| Base de datos (`01_schema.sql`) | 6 columnas nuevas, todas con `CHECK` de rango y admitiendo `NULL`. En una BD existente aplica `database/migrations/002_sensores_catalogo.sql` (idempotente, sin perder datos); en una nueva, `01_schema.sql` ya las crea. |
 | Dispositivo (`volvo_edge/sensors.py`) | `CATALOGO`, `PROTOTIPO` y `EDGE_SENSORES`; `Lectura` con campos opcionales; el simulador genera solo los habilitados. Una clave desconocida impide arrancar. |
 | Dashboard | Catálogo guiado por datos en `lib/sensors.ts`; tarjetas, tendencias (booleanos como escalón) y 3D (cabina, extintor, escotilla) solo para lo que reporta cada unidad. |
 | Pruebas | `backend-api/tests/test_sensores.py` y `edge-device/tests/test_sensors.py` (incluye que el catálogo del edge coincida con el contrato). |

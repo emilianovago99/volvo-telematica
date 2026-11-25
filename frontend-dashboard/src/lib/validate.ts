@@ -1,7 +1,7 @@
 // Validación en tiempo de ejecución de lo que llega del servidor (/ws/live y /api).
 // No se confía ciegamente en el JSON: un mensaje con forma inesperada se descarta en lugar de
 // romper la interfaz. Espejo de backend-api/app/contracts.py; sin dependencias externas a propósito.
-import type { AlertEvent, EmpresaPerfil, LiveEnvelope, SecurityEvent, Sensores, Severidad, TelemetryEvent } from "../types/telemetry";
+import type { AlertEvent, EmpresaPerfil, EstiloBus, EstiloEvento, EstiloGuardado, LiveEnvelope, SecurityEvent, Sensores, Severidad, TelemetryEvent } from "../types/telemetry";
 import { SENSORS } from "./sensors";
 
 type Obj = Record<string, unknown>;
@@ -74,6 +74,49 @@ export function parseEmpresaPerfil(v: unknown): EmpresaPerfil | null {
   };
 }
 
+const isHex = (v: unknown): v is string => isStr(v) && /^#[0-9a-f]{6}$/i.test(v);
+/** Igual que ARTE_MAX_CHARS en backend-api/app/contracts.py (PNG ≤ 400 KB en base64). */
+export const ARTE_MAX_CHARS = 22 + Math.floor((400_000 * 4) / 3) + 4;
+
+export function parseEstiloBus(v: unknown): EstiloBus | null {
+  if (!isObj(v)) return null;
+  const colores = ["alta", "baja", "linea", "trim", "aire", "letrero", "rotulacion"] as const;
+  if (!colores.every((c) => isHex(v[c]))) return null;
+  if (v.base !== "tec-laguna" && v.base !== "omnibus" && v.base !== "generica") return null;
+  if (v.linea_altura !== "media" && v.linea_altura !== "alta") return null;
+  const franjas = Array.isArray(v.franjas) ? v.franjas.filter(isHex).slice(0, 3) : [];
+  return {
+    base: v.base,
+    alta: v.alta as string,
+    baja: v.baja as string,
+    linea: v.linea as string,
+    linea_altura: v.linea_altura,
+    franjas,
+    trim: v.trim as string,
+    aire: v.aire as string,
+    letrero: v.letrero as string,
+    rotulacion: v.rotulacion as string,
+    escudo: v.escudo === true,
+    // Solo PNG en data URL y acotado (el servidor ya lo validó; aquí no se confía ciegamente).
+    arte: isStr(v.arte) && v.arte.startsWith("data:image/png;base64,") && v.arte.length <= ARTE_MAX_CHARS ? v.arte : null,
+  };
+}
+
+export function parseEstiloGuardado(v: unknown): EstiloGuardado | null {
+  if (!isObj(v)) return null;
+  return {
+    estilo: v.estilo == null ? null : parseEstiloBus(v.estilo),
+    actualizado_en: optNullStr(v.actualizado_en),
+    actualizado_por: optNullStr(v.actualizado_por),
+  };
+}
+
+export function parseEstiloEvento(v: unknown): EstiloEvento | null {
+  if (!isObj(v) || (v.ambito !== "empresa" && v.ambito !== "bus") || !isStr(v.ref) || !isStr(v.empresa_id)) return null;
+  const g = parseEstiloGuardado(v);
+  return g && { ...g, ambito: v.ambito, ref: v.ref, empresa_id: v.empresa_id };
+}
+
 export function parseEnvelope(raw: unknown): LiveEnvelope | null {
   if (typeof raw !== "string") return null;
   let msg: unknown;
@@ -90,6 +133,10 @@ export function parseEnvelope(raw: unknown): LiveEnvelope | null {
   if (msg.type === "alert") {
     const data = parseAlert(msg.data);
     return data && { type: "alert", data };
+  }
+  if (msg.type === "estilo") {
+    const data = parseEstiloEvento(msg.data);
+    return data && { type: "estilo", data };
   }
   if (msg.type === "empresa") {
     const data = parseEmpresaPerfil(msg.data);

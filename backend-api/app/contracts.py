@@ -3,10 +3,22 @@
 Mantener sincronizado con shared/contracts/telemetry.schema.json.
 """
 
+import base64
+import binascii
+import struct
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
 
 BUS_ID_PATTERN = r"^[A-Z0-9][A-Z0-9-]{2,31}$"
 TOPIC_PREFIX = "volvo/buses/"
@@ -150,6 +162,81 @@ class EmpresaPerfilCambio(BaseModel):
         return data
 
 
+# ---------------------------------------------------------------- Estilo visual de los autobuses (gemelo 3D)
+
+ColorHex = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+ARTE_MAX_BYTES = 400_000  # PNG del arte del costado
+ARTE_MAX_CHARS = 22 + (ARTE_MAX_BYTES * 4) // 3 + 4  # en base64 dentro de un data URL
+EstiloBase = Literal["tec-laguna", "omnibus", "generica"]
+
+
+class EstiloBus(BaseModel):
+    """Librea del autobús. `base` aporta lo que no se personaliza (vidrios, rines)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    base: EstiloBase
+    alta: ColorHex  # parte alta de la carrocería
+    baja: ColorHex  # faldón y cintura
+    linea: ColorHex  # línea a lo largo del costado
+    linea_altura: Literal["media", "alta"]
+    franjas: Annotated[list[ColorHex], Field(max_length=3)] = Field(default_factory=list)
+    trim: ColorHex  # pilares, marcos, defensas
+    aire: ColorHex  # carcasa del A/C del techo
+    letrero: ColorHex  # letrero de ruta
+    rotulacion: ColorHex  # rotulación VOLVO
+    escudo: bool = False  # escudo de los Gatos Negros
+    # Arte del costado (dibujo a mano alzada, logo, texto): PNG en data URL, transparente donde no hay dibujo.
+    arte: Annotated[str, Field(max_length=ARTE_MAX_CHARS)] | None = None
+
+    @field_validator("arte")
+    @classmethod
+    def _arte_png(cls, v: str | None) -> str | None:
+        """Solo un PNG real y acotado: se comprueba la firma, el encabezado IHDR y las dimensiones.
+        Nunca SVG ni otros formatos (podrían llevar código)."""
+        if v is None:
+            return None
+        prefijo = "data:image/png;base64,"
+        if not v.startswith(prefijo):
+            raise ValueError("el arte debe ser una imagen PNG")
+        try:
+            datos = base64.b64decode(v[len(prefijo):], validate=True)
+        except (binascii.Error, ValueError):
+            raise ValueError("PNG mal codificado") from None
+        if len(datos) > ARTE_MAX_BYTES:
+            raise ValueError("el arte pesa demasiado")
+        if len(datos) < 33 or datos[:8] != b"\x89PNG\r\n\x1a\n" or datos[12:16] != b"IHDR":
+            raise ValueError("no es un PNG válido")
+        ancho, alto = struct.unpack(">II", datos[16:24])
+        if not (1 <= ancho <= 2048 and 1 <= alto <= 512):
+            raise ValueError("dimensiones del arte fuera de rango (máx. 2048×512)")
+        return v
+
+    @model_validator(mode="after")
+    def _minusculas(self) -> "EstiloBus":
+        for campo in ("alta", "baja", "linea", "trim", "aire", "letrero", "rotulacion"):
+            object.__setattr__(self, campo, getattr(self, campo).lower())
+        object.__setattr__(self, "franjas", [c.lower() for c in self.franjas])
+        return self
+
+
+class EstiloCambio(BaseModel):
+    """Cuerpo de PUT /api/estilos/{ambito}/{ref}. `estilo: null` = volver a heredar."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    estilo: EstiloBus | None
+
+
+class EstiloEvento(BaseModel):
+    ambito: Literal["empresa", "bus"]
+    ref: str
+    empresa_id: str  # para difundirlo solo a quienes ven esa empresa
+    estilo: dict[str, Any] | None = None
+    actualizado_en: datetime | None = None
+    actualizado_por: str | None = None
+
+
 class LiveEnvelope(BaseModel):
-    type: Literal["telemetry", "alert", "security_event", "empresa"]
-    data: TelemetryEvent | AlertEvent | SecurityEvent | EmpresaPerfil
+    type: Literal["telemetry", "alert", "security_event", "empresa", "estilo"]
+    data: TelemetryEvent | AlertEvent | SecurityEvent | EmpresaPerfil | EstiloEvento

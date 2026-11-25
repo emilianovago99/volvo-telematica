@@ -5,9 +5,6 @@ Levanta los servicios en tu máquina y simula un autobús sin hardware.
 > Estado actual: los datos fluyen **bus → broker → backend → PostgreSQL → dashboard en vivo**. Las lecturas,
 > las alertas de carrocería y los mensajes rechazados (bitácora de ciberseguridad) se guardan en la BD; el
 > anti-replay se siembra desde la BD al arrancar, así que un reinicio del backend no reabre la puerta a replays.
-> Estado actual del esqueleto: los datos fluyen **bus → broker → backend → dashboard en vivo** y los ataques
-> se registran en el backend. La persistencia en PostgreSQL, las alertas y las gráficas aún son `TODO`
-> (ver issues del milestone M1/M2).
 
 ## 0. Requisitos (una sola vez)
 
@@ -130,7 +127,12 @@ oficial sigue siendo el de `backend-api/config/assignments.json`. Con ☆ cada u
 sí es personal). El color aparece en la bitácora, el ranking, la matriz, las notificaciones y en *Alertas en el
 tiempo → Agrupar por empresa*.
 
-**Permisos de vista** (clic en tu nombre, arriba a la derecha → *Permisos de vista*). En **Por rol**, el técnico decide,
+**Estilo del autobús** (botón *Estilo* en el gemelo 3D; técnico y responsable). Editor con vista previa 3D en vivo:
+estilo base (Gatos Negros, Omnibus, Genérico), colores de cada parte, altura de la línea, hasta 3 franjas y escudo.
+Se guarda para todos, para **una unidad** o para **toda la empresa** (la unidad con estilo propio tiene prioridad),
+con historial en `telematica.estilos_historial`. Requiere `make migrar` en una BD local existente (`06_estilos.sql`).
+
+**Permisos** (clic en tu nombre, arriba a la derecha → *Permisos*). En **Por rol**, el técnico decide,
 por empresa, qué paneles ve el responsable y el chofer y si pueden exportar CSV; el responsable decide qué ve el chofer
 de su empresa. En **Por cuenta**, se pueden restringir permisos de una cuenta asignada sin superar lo que permite su rol,
 o restablecerla para que herede de nuevo los permisos del rol. El técnico administra responsables y choferes; el
@@ -141,14 +143,6 @@ lecturas de sensores siempre son visibles. Valores por defecto y catálogo:
 Histórico, Estadísticas ni Conectividad.
 
 Deberías ver **En línea** en la barra superior y la tarjeta del vehículo actualizándose para una unidad autorizada.
-Los grupos y usuarios de demostración están en `identity/realm-demo.json` y las asignaciones por identificador
-de usuario en `backend-api/config/assignments.json`. Reinicia el backend tras cambiar asignaciones: las sesiones
-locales se perderán. Tras editar el archivo del realm, recrea Keycloak con
-`docker compose up -d --force-recreate keycloak`; esto borra el estado del Keycloak de demo y vuelve a importar
-los usuarios. Los cambios en grupos se reflejan en nuevas sesiones. No se ofrece interfaz de administración
-en esta demo.
-
-Deberías ver `WebSocket: en_linea` y el panel **Tiempo real** actualizándose para una unidad autorizada.
 La sesión local dura como máximo 15 minutos. Cerrar sesión elimina la sesión de la aplicación; no cierra la
 sesión SSO de Keycloak, pero el siguiente acceso vuelve a pedir credenciales.
 
@@ -229,12 +223,14 @@ demo levantada, aplica las migraciones y reconstruye:
 
 ```bash
 cd ~/Documents/volvo
-docker compose exec -T database psql -v ON_ERROR_STOP=1 -U volvo_admin -d volvo_telemetry \
-  < database/migrations/001_flota_demo.sql     # da de alta VOLVO-9800-02/03 y guarda el modelo de cada unidad
-docker compose exec -T database psql -v ON_ERROR_STOP=1 -U volvo_admin -d volvo_telemetry \
-  < database/init/04_configuracion_dashboard.sql   # empresas compartidas y permisos de vista (idempotente)
+git pull
+make migrar                                      # aplica el SQL nuevo (idempotente: se puede repetir)
 docker compose up -d --build backend-api frontend-dashboard
 ```
+
+Síntomas de una BD sin actualizar: el dashboard muestra **"Sin conexión con el servidor"** porque `/api/auth/me`
+responde 503 "Auditoría no disponible" (falta `telematica.auditoria`), o el backend registra
+`No se pudo persistir la lectura … (UndefinedColumnError)` (faltan columnas de sensores).
 
 Alternativa (borra todos los datos): `docker compose down -v && make up`.
 
@@ -260,7 +256,6 @@ API (requiere sesión; mismo alcance por rol que `/ws/live`):
 | `GET /api/security-events?horas=` | Bitácora de ciberseguridad y conteos (solo técnico) |
 
 ## 8. Apagar
-## 7. Apagar
 
 ```bash
 make down                    # conserva datos

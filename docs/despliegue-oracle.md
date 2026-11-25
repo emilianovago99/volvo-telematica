@@ -65,7 +65,41 @@ Copiar al dispositivo `secrets/devices/VOLVO-9800-01/` (`ca.crt`, `client.crt`, 
 `/etc/volvo-edge/` (ver `edge-device/README.md`) y configurar `EDGE_BROKER_HOST=telematica.predictaitl.me`.
 Sin esos archivos el broker rechaza la conexión (mTLS) y el backend rechaza el mensaje (HMAC).
 
-## Actualizar
+## Despliegue continuo (GitHub Actions)
+
+Cada **push o merge a `develop`** actualiza el servidor, **solo si pasan todos los trabajos del CI** (backend,
+edge, frontend, infra y escaneo de secretos). Los PR abiertos solo corren el CI; despliegan al hacer merge.
+`main` no despliega (hay un solo servidor).
+
+```
+push/merge a develop → CI (5 trabajos) → job "deploy" → git archive del commit → SSH → ~/bin/volvo-desplegar
+                                                        → SQL idempotente → compose up --build → verificación
+                                                        → si falla: restaura la versión anterior y el job falla
+```
+
+Seguridad:
+- La llave de GitHub (`DEPLOY_SSH_KEY`) **no es** `maestro.key`. En el servidor está atada a un comando forzado
+  (`command="~/bin/volvo-desplegar",restrict`): no puede abrir terminal, ejecutar otros comandos ni hacer túneles.
+- `DEPLOY_KNOWN_HOSTS` fija la huella del servidor: si alguien lo suplanta, GitHub no se conecta.
+- El paquete solo trae archivos versionados; se rechaza si incluye algo de `secrets/`, `deploy/` o `.env`.
+  Secretos, 2FA y datos nunca se tocan.
+- Un despliegue a la vez (`concurrency` en GitHub y `flock` en el servidor).
+
+Configuración (una vez):
+1. En el servidor: `scripts/servidor/instalar-despliegue.sh "<llave pública>"`.
+2. En GitHub → *Settings → Secrets and variables → Actions → New repository secret*:
+   `DEPLOY_SSH_KEY` (llave privada completa) y `DEPLOY_KNOWN_HOSTS` (`ssh-keyscan telematica.predictaitl.me`).
+
+Reglas para que el despliegue automático funcione:
+- **SQL nuevo siempre idempotente** (`CREATE TABLE IF NOT EXISTS`, `ON CONFLICT`…), en `database/init/04+` o en
+  `database/migrations/`: se ejecuta en cada despliegue.
+- Cambios en `identity/realm-demo.json` **no** se aplican solos (el realm no se reimporta para conservar los 2FA).
+- Si cambias `scripts/servidor/desplegar.sh`, reinstálalo en el servidor (paso 1): no se actualiza solo.
+- Archivos borrados del repo no se borran del servidor (no afecta mientras nada los use).
+
+Ver qué versión está en línea: `ssh -i maestro.key ubuntu@138.2.215.237 cat volvo-releases/actual`.
+
+## Actualizar a mano
 
 ```bash
 # PC → servidor (mismo comando de copia del paso 2), luego en el servidor:

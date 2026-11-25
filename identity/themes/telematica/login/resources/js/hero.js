@@ -1,12 +1,13 @@
 // Tema telematica: comportamiento del panel de presentación.
 //  1. Botón para pausar la animación (WCAG 2.2.2). La preferencia se recuerda en este navegador.
-//  2. Al pulsar "Entrar", el autobús arranca y sale del panel; el formulario se envía cuando termina
-//     la animación (≈ 1 s). Sin animación (reducir movimiento o pausada) se envía de inmediato.
+//  2. Al pulsar "Entrar" (o Enter), faros y escape se encienden y el autobús arranca por su calle; el
+//     formulario se envía cuando termina la animación (≈ 1.2 s). Sin animación (reducir movimiento o
+//     pausada) se envía de inmediato.
 //  3. Si la página vuelve con un error (p. ej. contraseña incorrecta), la escena aparece detenida
 //     —"no arrancamos"— hasta que el usuario vuelve a escribir.
 (function () {
   var CLAVE = "tc-hero-pausado";
-  var SALIDA_MAX_MS = 1400; // por si animationend no llega (pestaña en segundo plano, etc.)
+  var SALIDA_MAX_MS = 1700; // por si animationend no llega (pestaña en segundo plano, etc.)
 
   function iniciar() {
     var hero = document.querySelector(".tc-hero");

@@ -8,10 +8,11 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
+import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.contracts import EmpresaPerfil, EmpresaPerfilCambio, LiveEnvelope
+from app.contracts import EmpresaPerfil, EmpresaPerfilCambio, EstiloCambio, EstiloEvento, LiveEnvelope
 from app.db import audit, repository
 from app.db.pool import Database
 from app.security import permisos
@@ -393,3 +394,71 @@ async def restablecer_permisos_cuenta(
         "cuenta_id": sujeto, **base.a_dict(), "personalizado": False,
         "actualizado_en": guardados["actualizado_en"], "actualizado_por": guardados["actualizado_por"],
     }
+
+
+# ---------------------------------------------------------------- Estilo visual de los autobuses
+
+
+SIN_MIGRAR = "La base de datos no tiene la tabla de estilos: aplica las migraciones (make migrar)."
+
+
+def _empresa_de_bus(auth: AuthService, bus_id: str) -> str | None:
+    return next((e.id for e in auth.assignments.empresas.values() if bus_id in e.buses), None)
+
+
+def _puede_editar_estilo(user: Principal, empresa_id: str) -> bool:
+    """Técnico: cualquier empresa. Responsable: la suya. Chofer: no."""
+    if user.role == "tecnico":
+        return True
+    return user.role == "responsable" and any(e.id == empresa_id for e in user.empresas)
+
+
+@router.get("/estilos")
+async def listar_estilos(user: User, db: Db) -> dict:
+    """Estilos guardados de las empresas y unidades visibles. Lo no guardado hereda (unidad → empresa →
+    estilo predeterminado del dashboard)."""
+    try:
+        filas = await repository.estilos(db, [e.id for e in user.empresas], sorted(user.buses))
+    except asyncpg.UndefinedTableError:
+        logger.error("Falta telematica.estilos: ejecutar database/init/06_estilos.sql")
+        raise HTTPException(status_code=503, detail=SIN_MIGRAR) from None
+    salida: dict[str, dict] = {"empresas": {}, "buses": {}}
+    for f in filas:
+        destino = salida["empresas"] if f["ambito"] == "empresa" else salida["buses"]
+        destino[f["ref"]] = {k: f[k] for k in ("estilo", "actualizado_en", "actualizado_por")}
+    return salida
+
+
+@router.put("/estilos/{ambito}/{ref}")
+async def guardar_estilo(
+    ambito: str, ref: str, cambio: EstiloCambio, request: Request, user: User, db: Db
+) -> dict:
+    """Guarda el estilo de una empresa (`ambito=empresa`) o de una unidad (`ambito=bus`) para TODOS los
+    usuarios. `estilo: null` vuelve a heredar. Se difunde en vivo a quienes ven esa empresa."""
+    auth: AuthService = request.app.state.auth
+    if request.headers.get("origin") != auth.settings.public_origin:
+        raise HTTPException(status_code=403, detail="Origen inválido")
+    if ambito == "empresa":
+        empresa_id = ref if ref in auth.assignments.empresas else None
+    elif ambito == "bus":
+        empresa_id = _empresa_de_bus(auth, ref)
+    else:
+        raise HTTPException(status_code=404, detail="Ámbito no encontrado")
+    if empresa_id is None:
+        raise HTTPException(status_code=404, detail="Empresa o unidad no encontrada")
+    if not _puede_editar_estilo(user, empresa_id):
+        raise HTTPException(status_code=403, detail="No puedes cambiar el estilo de esa empresa")
+
+    estilo = cambio.estilo.model_dump() if cambio.estilo else None
+    try:
+        r = await repository.guardar_estilo(
+            db, ambito, ref, estilo, user.username, user.subject, request.state.audit_event,
+        )
+    except asyncpg.UndefinedTableError:
+        logger.error("Falta telematica.estilos: ejecutar database/init/06_estilos.sql")
+        raise HTTPException(status_code=503, detail=SIN_MIGRAR) from None
+    request.state.audit_saved = True
+    logger.info("Estilo de %s %s cambiado por %s", ambito, ref, user.username)
+    evento = EstiloEvento(empresa_id=empresa_id, **r)
+    await request.app.state.ws.broadcast(LiveEnvelope(type="estilo", data=evento))
+    return r

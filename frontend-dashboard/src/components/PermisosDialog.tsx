@@ -57,7 +57,7 @@ const VISTAS = [
 ] as const;
 
 /**
- * Permisos de vista: qué paneles ve cada rol de cada empresa.
+ * Permisos: qué paneles ve y qué puede hacer cada rol de cada empresa (y excepciones por cuenta).
  * Técnico → responsable y chofer de cualquier empresa. Responsable → chofer de su empresa.
  * El backend valida todo (app/security/permisos.py); aquí solo se presenta.
  */
@@ -132,7 +132,7 @@ export function PermisosDialog({ onClose, nombreEmpresa }: { onClose: () => void
     >
       <div className="sticky top-0 z-10 flex flex-wrap items-start justify-between gap-3 border-b border-line bg-surface px-6 py-4">
         <div>
-          <h2 id={`${id}-t`} className="text-lg font-semibold tracking-tight">Permisos de vista</h2>
+          <h2 id={`${id}-t`} className="text-lg font-semibold tracking-tight">Permisos</h2>
           <p className="mt-0.5 text-sm text-muted">
             Configura los paneles por rol o personaliza los permisos de una cuenta específica.
           </p>

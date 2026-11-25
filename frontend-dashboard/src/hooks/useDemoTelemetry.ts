@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { PROTOTIPO, SENSORS, type SensorKey } from "../lib/sensors";
-import type { AlertEvent, EmpresaPerfil, SecurityEvent, Sensores, TelemetryEvent } from "../types/telemetry";
+import type { EstilosFlota } from "../lib/flota";
+import type { AlertEvent, EmpresaPerfil, EstiloBus, SecurityEvent, Sensores, TelemetryEvent } from "../types/telemetry";
 import type { ConnectionState } from "./useLiveTelemetry";
 import { DEMO_EMPRESAS, type User } from "./useSession";
 
@@ -165,10 +166,20 @@ export function useDemoTelemetry(_user?: User) {
   const modelos: Record<string, string | null> = {};
   // Sin backend: la presentación de empresas se guarda en el navegador (lib/empresas.ts, modo local).
   const perfiles: Record<string, EmpresaPerfil> = {};
+  // Estilos: en memoria (sin servidor no hay a quién guardarlos).
+  const [estilos, setEstilos] = useState<EstilosFlota>({ empresas: {}, buses: {} });
   return {
     state, telemetry, alerts, securityEvents, accepted, blocked, modelos, latest: telemetry.at(-1),
     perfiles,
     setPerfil: (_p: EmpresaPerfil) => {},
     remoto: false as boolean,
+    estilos,
+    guardarEstilo: async (ambito: "empresa" | "bus", ref: string, estilo: EstiloBus | null) => {
+      const g = { estilo, actualizado_en: new Date().toISOString(), actualizado_por: "demo" };
+      setEstilos((e) => ({
+        ...e,
+        [ambito === "empresa" ? "empresas" : "buses"]: { ...e[ambito === "empresa" ? "empresas" : "buses"], [ref]: g },
+      }));
+    },
   };
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { parseAlert, parseEmpresaPerfil, parseEnvelope, parseList, parseSecurityEvent, parseTelemetry } from "../lib/validate";
-import type { AlertEvent, EmpresaPerfil, SecurityEvent, TelemetryEvent } from "../types/telemetry";
+import { parseAlert, parseEmpresaPerfil, parseEstiloGuardado, parseEnvelope, parseList, parseSecurityEvent, parseTelemetry } from "../lib/validate";
+import type { AlertEvent, EmpresaPerfil, EstiloBus, SecurityEvent, TelemetryEvent } from "../types/telemetry";
+import type { EstilosFlota } from "../lib/flota";
 import type { User } from "./useSession";
 
 /** Lecturas en memoria (todas las unidades). 30 min a una lectura cada 5 s = 360 por unidad. */
@@ -11,16 +12,6 @@ const MAX_ALERTS = 1000;
 const HISTORIAL_MIN = 30;
 /** Cada cuánto se vuelven a pedir los conteos y la bitácora de seguridad (técnico). */
 const REFRESCO_SEGURIDAD_MS = 30_000;
-
-function parseEnvelope(raw: unknown): LiveEnvelope | null {
-  if (typeof raw !== "string") return null;
-  try {
-    // TODO(frontend): validar forma del mensaje en tiempo de ejecución (no confiar ciegamente).
-    return JSON.parse(raw) as LiveEnvelope;
-  } catch {
-    return null;
-  }
-}
 
 export type ConnectionState = "conectando" | "en_linea" | "desconectado";
 
@@ -60,6 +51,8 @@ export function useLiveTelemetry(user?: User) {
   const [modelos, setModelos] = useState<Record<string, string | null>>({});
   /** Presentación compartida de cada empresa (nombre visible, abreviatura, color); se actualiza en vivo. */
   const [perfiles, setPerfiles] = useState<Record<string, EmpresaPerfil>>({});
+  /** Estilos visuales guardados (empresa y unidad); se actualizan en vivo. */
+  const [estilos, setEstilos] = useState<EstilosFlota>({ empresas: {}, buses: {} });
   const retry = useRef(0);
 
   const buses = user?.buses.join(",") ?? "";
@@ -88,6 +81,17 @@ export function useLiveTelemetry(user?: User) {
           const m: Record<string, string | null> = {};
           for (const b of v) if (b && typeof b.bus_id === "string") m[b.bus_id] = typeof b.modelo === "string" ? b.modelo : null;
           setModelos(m);
+        }),
+        getJson("/api/estilos").then((v) => {
+          if (closed || typeof v !== "object" || v === null) return;
+          const leer = (m: unknown) =>
+            Object.fromEntries(
+              Object.entries(typeof m === "object" && m !== null ? m : {})
+                .map(([k, g]) => [k, parseEstiloGuardado(g)] as const)
+                .filter((x): x is [string, NonNullable<ReturnType<typeof parseEstiloGuardado>>] => x[1] !== null),
+            );
+          const body = v as { empresas?: unknown; buses?: unknown };
+          setEstilos({ empresas: leer(body.empresas), buses: leer(body.buses) });
         }),
         getJson("/api/empresas").then((v) => {
           if (closed) return;
@@ -126,13 +130,17 @@ export function useLiveTelemetry(user?: User) {
         }
         if (msg.type === "alert") setAlerts((p) => merge(p, [msg.data], keyA, (a) => a.creada_en, true, MAX_ALERTS));
         if (msg.type === "empresa") setPerfiles((p) => ({ ...p, [msg.data.id]: msg.data }));
+        if (msg.type === "estilo") {
+          const { ambito, ref, ...guardado } = msg.data;
+          setEstilos((e) => ({
+            ...e,
+            [ambito === "empresa" ? "empresas" : "buses"]: { ...e[ambito === "empresa" ? "empresas" : "buses"], [ref]: guardado },
+          }));
+        }
         if (msg.type === "security_event") {
           setSecurityEvents((p) => merge(p, [msg.data], keyS, (e) => e.ocurrido_en, true, MAX_EVENTS));
           setBlocked((n) => (n === undefined ? undefined : n + 1));
         }
-        if (msg.type === "telemetry") setTelemetry((p) => [...p, msg.data].slice(-MAX_HISTORY));
-        if (msg.type === "alert") setAlerts((p) => [msg.data, ...p].slice(0, MAX_HISTORY));
-        if (msg.type === "security_event") setSecurityEvents((p) => [msg.data, ...p].slice(0, MAX_HISTORY));
       };
       ws.onclose = () => {
         setState("desconectado");
@@ -164,5 +172,25 @@ export function useLiveTelemetry(user?: User) {
     /** Aplica de inmediato el perfil devuelto por PATCH /api/empresas (el WebSocket lo confirma después). */
     setPerfil: (p: EmpresaPerfil) => setPerfiles((prev) => ({ ...prev, [p.id]: p })),
     remoto: true as boolean,
+    estilos,
+    /** Guarda un estilo para todos (null = volver a heredar). Lanza Error con el motivo si el servidor lo rechaza. */
+    guardarEstilo: async (ambito: "empresa" | "bus", ref: string, estilo: EstiloBus | null) => {
+      const r = await fetch(`/api/estilos/${ambito}/${encodeURIComponent(ref)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ estilo }),
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => null);
+        throw new Error(typeof d?.detail === "string" ? d.detail : r.status === 422 ? "Datos no válidos" : `Error ${r.status}`);
+      }
+      const g = parseEstiloGuardado(await r.json());
+      if (g) {
+        setEstilos((e) => ({
+          ...e,
+          [ambito === "empresa" ? "empresas" : "buses"]: { ...e[ambito === "empresa" ? "empresas" : "buses"], [ref]: g },
+        }));
+      }
+    },
   };
 }
