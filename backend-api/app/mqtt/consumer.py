@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 import aiomqtt
 import asyncpg
 
+from app import calibracion
 from app.alerts.rules import AlertEngine
 from app.config import Settings
 from app.contracts import AlertEvent, LiveEnvelope, SecurityEvent, TelemetryEvent, TelemetryMessage
@@ -79,6 +80,7 @@ async def handle_message(
     except MessageRejected as exc:
         await _report(build_event(exc, topic), ws, db, seguridad)
         return
+    msg = calibracion.aplicar(msg, calibracion.leer(getattr(s, "calibracion_nivel", "")))
 
     try:
         rejected = await _persist(msg, topic, db)

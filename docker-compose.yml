@@ -95,6 +95,8 @@ services:
       APP_RESUMEN_DIARIO_HORA: ${RESUMEN_DIARIO_HORA:-7}
       APP_RESUMEN_TECNICO_HORA: ${RESUMEN_TECNICO_HORA:-8}
       APP_NOTIF_ENFRIAMIENTO_S: ${NOTIF_ENFRIAMIENTO_S:-3600}
+      # Recipiente de 6 cm de la demo: el equipo manda 78.8 con el recipiente vacío (app/calibracion.py).
+      APP_CALIBRACION_NIVEL: ${CALIBRACION_NIVEL:-VOLVO-9800-01=78.8:100}
       APP_ZONA_HORARIA: ${TZ:-America/Mexico_City}
       TZ: ${TZ:-UTC}
     volumes:

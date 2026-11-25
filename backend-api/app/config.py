@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     notifier_url: str = "http://notifier:8080"
     # Capacidad del tanque de agua limpia del sanitario (L): escala el % que mide el HC-SR04 (Ingeniería).
     tanque_agua_l: float = 200.0
+    # Calibración del nivel por unidad mientras el equipo manda otra escala (app/calibracion.py):
+    # "VOLVO-9800-01=78.8:100" = lo que manda con el recipiente vacío : lo que mandaría lleno.
+    calibracion_nivel: str = ""
     # Destinatarios de las alertas críticas por correo, separados por coma (APP_CORREO_ALERTAS). Vacío = sin
     # correo. Se configura en el .env del servidor, nunca en el repo (son direcciones reales).
     correo_alertas: str = ""
