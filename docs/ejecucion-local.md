@@ -232,7 +232,7 @@ demo levantada, aplica las migraciones y reconstruye:
 cd ~/Documents/volvo
 git pull
 make migrar                                      # aplica el SQL nuevo (idempotente: se puede repetir)
-docker compose up -d --build backend-api frontend-dashboard
+docker compose up -d --build notifier backend-api frontend-dashboard
 ```
 
 Síntomas de una BD sin actualizar: el dashboard muestra **"Sin conexión con el servidor"** porque `/api/auth/me`

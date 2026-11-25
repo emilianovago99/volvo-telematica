@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import ssl
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 import aiomqtt
@@ -10,7 +11,7 @@ import asyncpg
 
 from app.alerts.rules import AlertEngine
 from app.config import Settings
-from app.contracts import LiveEnvelope, SecurityEvent, TelemetryEvent, TelemetryMessage
+from app.contracts import AlertEvent, LiveEnvelope, SecurityEvent, TelemetryEvent, TelemetryMessage
 from app.db import repository
 from app.db.pool import Database
 from app.security.audit import build_event, log_event
@@ -62,6 +63,7 @@ async def handle_message(
     ws: ConnectionManager,
     db: Database | None = None,
     alerts: AlertEngine | None = None,
+    notificar: Callable[[AlertEvent], None] | None = None,
 ) -> None:
     try:
         msg = validate_message(topic, raw, s.device_keys, guard, s.max_payload_bytes)
@@ -99,6 +101,8 @@ async def handle_message(
             except (OSError, asyncpg.PostgresError) as exc:
                 logger.error("No se pudo persistir la alerta %s (%s)", alert.tipo, type(exc).__name__)
         await ws.broadcast(LiveEnvelope(type="alert", data=alert))
+        if notificar is not None:
+            notificar(alert)  # solo encola: el envío push corre aparte y no frena la recepción
 
 
 async def run_consumer(
@@ -107,6 +111,7 @@ async def run_consumer(
     ws: ConnectionManager,
     db: Database | None = None,
     alerts: AlertEngine | None = None,
+    notificar: Callable[[AlertEvent], None] | None = None,
 ) -> None:
     tls = build_tls_context(s)
     backoff = 1
@@ -120,7 +125,7 @@ async def run_consumer(
                 backoff = 1
                 async for message in client.messages:
                     payload = message.payload if isinstance(message.payload, bytes) else b""
-                    await handle_message(message.topic.value, payload, s, guard, ws, db, alerts)
+                    await handle_message(message.topic.value, payload, s, guard, ws, db, alerts, notificar)
         except aiomqtt.MqttError as exc:
             logger.warning("Conexión MQTT perdida (%s); reintento en %ss", exc, backoff)
             await asyncio.sleep(backoff)

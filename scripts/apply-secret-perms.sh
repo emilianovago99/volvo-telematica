@@ -12,9 +12,11 @@ declare -A OWNER=(
   [backend-api]=10001       # Dockerfile del backend
   [frontend-dashboard]=101  # nginx-unprivileged
   [keycloak]=1000           # imagen oficial Keycloak
+  [notifier]=10002          # Dockerfile del notifier (smtp_password, opcional)
 )
 for svc in "${!OWNER[@]}"; do
   uid="${OWNER[$svc]}"
+  mkdir -p "$S/$svc"
   chown -R "$uid:$uid" "$S/$svc"
   chmod 0500 "$S/$svc"
   find "$S/$svc" -type f -exec chmod 0400 {} +

@@ -232,6 +232,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
         onOpenAlert={abrirUnidad}
         empresaDe={empresaDe}
         onPermisos={remoto && user.otorga?.length ? () => setPermisosAbierto(true) : undefined}
+        pushHabilitado={remoto}
         lastUpdate={telemetry.at(-1)?.received_at}
         now={now}
       />

@@ -16,7 +16,7 @@ for d in mqtt-broker database backend-api frontend-dashboard; do
     exit 0
   fi
 done
-mkdir -p "$S"/{database,backend-api,devices,keycloak}
+mkdir -p "$S"/{database,backend-api,devices,keycloak,notifier}
 
 rand_pw() { openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 40; }
 put() {  # put <archivo> <valor>  (no sobrescribe salvo FORCE=1)

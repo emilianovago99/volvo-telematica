@@ -87,6 +87,9 @@ services:
       APP_PUBLIC_ORIGIN: https://${PUBLIC_HOST:-localhost}
       APP_OIDC_ISSUER: https://${PUBLIC_HOST:-localhost}/identity/realms/volvo-demo
       APP_LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Alertas críticas por correo (docs/notificaciones.md): direcciones reales, solo en el .env del servidor.
+      APP_CORREO_ALERTAS: ${CORREO_ALERTAS:-}
+      APP_ZONA_HORARIA: ${TZ:-America/Mexico_City}
       TZ: ${TZ:-UTC}
     volumes:
       - ./secrets/backend-api:/run/secrets/app:ro,Z
@@ -99,6 +102,7 @@ services:
       - red_mqtt_interna
       - red_api_interna
       - red_db_privada
+      - red_notificaciones       # solo hacia el notifier; el backend sigue sin salida a internet
     depends_on:
       database:
         condition: service_healthy
@@ -160,6 +164,45 @@ services:
       resources:
         limits: { cpus: "1.00", memory: 1024M }
 
+  # ---------------------------------------------------------------- 7. Notificaciones push (docs/notificaciones.md)
+  # Único servicio del lado de la API con salida a internet (servicios push de Google, Mozilla y Apple).
+  # Solo el backend lo alcanza (red_notificaciones); no publica puertos ni ve la base de datos.
+  notifier:
+    <<: *hardening
+    build:
+      context: ./notifier
+    image: volvo-telematica/notifier:dev
+    user: "10002:10002"
+    environment:
+      # Contacto del emisor en el token VAPID (Apple exige un mailto: o https: real en producción).
+      NOTIFIER_VAPID_SUB: ${VAPID_SUB:-mailto:notificaciones@example.com}
+      # Correo (opcional): sin SMTP_HOST/SMTP_USER o sin secrets/notifier/smtp_password queda apagado.
+      NOTIFIER_SMTP_HOST: ${SMTP_HOST:-}
+      NOTIFIER_SMTP_PORT: ${SMTP_PORT:-587}
+      NOTIFIER_SMTP_USER: ${SMTP_USER:-}
+      NOTIFIER_SMTP_FROM: ${SMTP_FROM:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - notifier-data:/srv/data  # clave VAPID: si se borra, todas las suscripciones dejan de funcionar
+      - ./secrets/notifier:/run/secrets/notifier:ro,Z
+    tmpfs:
+      - /tmp
+    expose:
+      - "8080"
+    networks:
+      - red_notificaciones
+      - red_salida_notificaciones
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128M }
+
 # Segmentación: el servicio de identidad también pertenece a la red interna de la API.
 networks:
   red_dmz_publica:               # única red con salida/publicación de puertos: broker + frontend
@@ -173,7 +216,13 @@ networks:
   red_db_privada:                # backend <-> database
     driver: bridge
     internal: true
+  red_notificaciones:            # backend -> notifier
+    driver: bridge
+    internal: true
+  red_salida_notificaciones:     # notifier -> internet (servicios push); nadie más está en esta red
+    driver: bridge
 
 volumes:
   pgdata:
   mosquitto-data:
+  notifier-data:

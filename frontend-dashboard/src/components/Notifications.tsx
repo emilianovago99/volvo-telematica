@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { formatHora, formatRelativo } from "../lib/format";
 import type { AlertEvent } from "../types/telemetry";
 import type { EmpresaVista } from "../lib/empresas";
@@ -42,12 +42,15 @@ export function NotificationBell({
   onOpen,
   now,
   empresaDe,
+  pie,
 }: {
   usuario: string;
   alerts: AlertEvent[];
   onOpen: (busId: string) => void;
   now: number;
   empresaDe?: (busId: string) => EmpresaVista | undefined;
+  /** Contenido al pie del panel (p. ej. activar avisos del navegador). */
+  pie?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [vista, marcar] = useUltimaVista(usuario);
@@ -149,6 +152,7 @@ export function NotificationBell({
               ))}
             </ul>
           )}
+          {pie}
         </div>
       )}
     </div>

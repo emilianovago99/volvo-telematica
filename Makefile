@@ -1,4 +1,4 @@
-.PHONY: help secrets perms clean-secrets up down logs ps config migrar test test-backend test-edge lint
+.PHONY: help secrets perms clean-secrets up down logs ps config migrar test test-backend test-notifier test-edge lint
 
 help:            ## Muestra esta ayuda
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -37,14 +37,18 @@ logs:            ## Sigue los logs
 ps:              ## Estado de los servicios
 	docker compose ps
 
-test: test-backend test-edge  ## Ejecuta todos los tests
+test: test-backend test-notifier test-edge  ## Ejecuta todos los tests
 
 test-backend:
 	cd backend-api && python -m pytest -q
+
+test-notifier:
+	cd notifier && python -m pytest -q tests
 
 test-edge:
 	cd edge-device && python -m pytest -q tests
 
 lint:            ## Lint de Python
 	cd backend-api && ruff check .
+	cd notifier && ruff check --config ../backend-api/pyproject.toml .
 	cd edge-device && ruff check --config ../backend-api/pyproject.toml .

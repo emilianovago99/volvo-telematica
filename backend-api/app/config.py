@@ -45,6 +45,17 @@ class Settings(BaseSettings):
     oidc_client_id: str = "dashboard"
     assignments_file: Path = Path("/srv/config/assignments.json")
     session_lifetime_s: int = 900
+    # Servicio de envío de notificaciones push (única salida a internet; red_notificaciones).
+    notifier_url: str = "http://notifier:8080"
+    # Destinatarios de las alertas críticas por correo, separados por coma (APP_CORREO_ALERTAS). Vacío = sin
+    # correo. Se configura en el .env del servidor, nunca en el repo (son direcciones reales).
+    correo_alertas: str = ""
+    # Zona horaria para la hora que aparece en los correos.
+    zona_horaria: str = "America/Mexico_City"
+
+    @property
+    def correos_alertas(self) -> list[str]:
+        return [c.strip() for c in self.correo_alertas.split(",") if c.strip()]
 
     # --- Rutas de material TLS (mTLS hacia el broker) ---
     @property

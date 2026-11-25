@@ -6,6 +6,8 @@ import type { AlertEvent } from "../types/telemetry";
 import { IconBus, IconShield } from "./icons";
 import { useEffect, useRef, useState } from "react";
 import { NotificationBell } from "./Notifications";
+import { PushAjustes } from "./PushAjustes";
+import { usePushNotificaciones } from "../hooks/usePushNotificaciones";
 
 const CONN: Record<ConnectionState, { label: string; cls: string; dot: string }> = {
   en_linea: { label: "En línea", cls: "bg-ok-soft text-ok", dot: "bg-ok" },
@@ -43,6 +45,7 @@ export function TopBar({
   onOpenAlert,
   empresaDe,
   onPermisos,
+  pushHabilitado = false,
   lastUpdate,
   now,
 }: {
@@ -54,10 +57,13 @@ export function TopBar({
   empresaDe?: (busId: string) => EmpresaVista | undefined;
   /** Abre "Permisos" (técnico y responsable). */
   onPermisos?: () => void;
+  /** Ofrecer avisos del navegador (falso en modo demo: no hay backend). */
+  pushHabilitado?: boolean;
   lastUpdate: string | undefined;
   now: number;
 }) {
   const conn = CONN[state];
+  const push = usePushNotificaciones(pushHabilitado);
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-surface/90 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:gap-4 sm:px-6">
@@ -74,7 +80,14 @@ export function TopBar({
             {lastUpdate && <span className="hidden font-normal opacity-80 md:inline">· {formatRelativo(lastUpdate, now)}</span>}
           </span>
 
-          <NotificationBell usuario={user.username} alerts={alerts} onOpen={onOpenAlert} now={now} empresaDe={empresaDe} />
+          <NotificationBell
+            usuario={user.username}
+            alerts={alerts}
+            onOpen={onOpenAlert}
+            now={now}
+            empresaDe={empresaDe}
+            pie={<PushAjustes push={push} />}
+          />
 
           <UserMenu user={user} onPermisos={onPermisos} />
 

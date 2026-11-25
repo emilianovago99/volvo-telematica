@@ -12,12 +12,14 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from app.alerts.rules import AlertEngine
 from app.api.audit_middleware import audit_request
 from app.api.auth import router as auth_router
+from app.api.notificaciones import router as notificaciones_router
 from app.api.routes import router
 from app.config import get_settings
 from app.db import repository
 from app.db.audit import AuditEvent, insert_audit
 from app.db.pool import Database
 from app.mqtt.consumer import run_consumer
+from app.notifications.dispatcher import Despachador
 from app.security.auth import AuthService
 from app.security.replay import ReplayGuard
 from app.ws.manager import ConnectionManager
@@ -40,16 +42,23 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.replay_guard.seed(bus_id, seq)
     logging.getLogger(__name__).info("Anti-replay sembrado para %d unidades", len(last_seq))
 
+    app.state.notificaciones = Despachador(
+        app.state.db, app.state.auth, settings.notifier_url, correos=settings.correos_alertas,
+    )
+    despacho = asyncio.create_task(app.state.notificaciones.correr(), name="notificaciones")
     consumer = asyncio.create_task(
-        run_consumer(settings, app.state.replay_guard, app.state.ws, app.state.db, app.state.alerts),
+        run_consumer(settings, app.state.replay_guard, app.state.ws, app.state.db, app.state.alerts,
+                     notificar=app.state.notificaciones.encolar),
         name="mqtt-consumer",
     )
     try:
         yield
     finally:
-        consumer.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await consumer
+        for tarea in (consumer, despacho):
+            tarea.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await tarea
+        await app.state.notificaciones.cerrar()
         if app.state.db is not None:
             await app.state.db.close()
 
@@ -65,6 +74,7 @@ app = FastAPI(
 app.middleware("http")(audit_request)
 app.include_router(router)
 app.include_router(auth_router)
+app.include_router(notificaciones_router)
 
 
 @app.websocket("/ws/live")
