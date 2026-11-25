@@ -106,6 +106,8 @@ export function EstilosDialog({
 
   // ---- Edición
   const [nombre, setNombre] = useState("");
+  const nombreRef = useRef<HTMLInputElement>(null);
+  const motivoId = useId();
   const [borrador, setBorrador] = useState<EstiloBus>(efectivo.estilo);
   const [inicial, setInicial] = useState<{ nombre: string; estilo: EstiloBus }>({ nombre: "", estilo: efectivo.estilo });
   const [paraTodas, setParaTodas] = useState(tecnico);
@@ -160,15 +162,28 @@ export function EstilosDialog({
   const set = (patch: Partial<EstiloBus>) => setBorrador((b) => ({ ...b, ...patch }));
   const alternar = (k: string) => setAbierto((a) => (a === k ? undefined : k));
   const arteGrande = (borrador.arte?.length ?? 0) > ARTE_MAX_CHARS;
-  const valido =
-    nombre.trim().length > 0 &&
-    nombre.trim().length <= 60 &&
-    COLORES.every((c) => HEX.test(String(borrador[c.key]))) &&
-    borrador.franjas.every((f) => HEX.test(f)) &&
-    !arteGrande;
+  // Qué impide guardar, dicho en palabras (el botón no se apaga en silencio: el nombre queda fuera de la vista).
+  const colorMalo = COLORES.find((c) => !HEX.test(String(borrador[c.key])));
+  const motivo = !nombre.trim()
+    ? "Ponle un nombre al estilo."
+    : colorMalo
+      ? `El color de «${colorMalo.label}» no es válido (usa #RRGGBB).`
+      : !borrador.franjas.every((f) => HEX.test(f))
+        ? "Una franja trasera tiene un color no válido (usa #RRGGBB)."
+        : arteGrande
+          ? "El arte es muy pesado para guardarse."
+          : undefined;
+  const valido = motivo === undefined;
 
   const guardar = async (comoNuevo: boolean) => {
-    if (!valido) return;
+    if (!valido) {
+      setError(motivo);
+      if (!nombre.trim()) {
+        nombreRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        nombreRef.current?.focus({ preventScroll: true });
+      }
+      return;
+    }
     if (modo.tipo === "editar" && modo.id !== null && !comoNuevo) {
       const cambio = {
         ...(nombre.trim() !== inicial.nombre ? { nombre: nombre.trim() } : {}),
@@ -411,6 +426,7 @@ export function EstilosDialog({
             </>
           ) : (
             <form
+              noValidate
               onSubmit={(e) => {
                 e.preventDefault();
                 void guardar(false);
@@ -439,9 +455,13 @@ export function EstilosDialog({
                 <label className="block text-sm font-medium">
                   Nombre
                   <input
+                    ref={nombreRef}
                     value={nombre}
                     maxLength={60}
-                    onChange={(e) => setNombre(e.target.value)}
+                    onChange={(e) => {
+                      setNombre(e.target.value);
+                      if (e.target.value.trim()) setError(undefined);
+                    }}
                     placeholder="Ej. Gatos Negros 2026"
                     required
                     className="mt-1 h-9 w-full rounded-md border border-line px-2 font-normal focus:border-accent"
@@ -662,7 +682,11 @@ export function EstilosDialog({
                   </div>
                 )}
                 {error && <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{error}</p>}
-                {arteGrande && <p className="rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">El arte es muy pesado para guardarse.</p>}
+                {motivo && !error && (
+                  <p id={motivoId} className="rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">
+                    {motivo}
+                  </p>
+                )}
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   <button type="button" onClick={() => (hayCambios ? setConfirmarCierre(true) : volver())} className="h-9 rounded-lg border border-line px-3 text-sm font-medium hover:bg-canvas">
                     Cancelar
@@ -678,7 +702,7 @@ export function EstilosDialog({
                       Guardar como nuevo
                     </button>
                   )}
-                  <button type="submit" disabled={ocupado || !valido} className="h-9 rounded-lg bg-accent px-4 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50">
+                  <button type="submit" disabled={ocupado} aria-describedby={motivo ? motivoId : undefined} className="h-9 rounded-lg bg-accent px-4 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50">
                     {ocupado ? "Guardando…" : modo.id === null ? "Crear estilo" : "Guardar"}
                   </button>
                 </div>
