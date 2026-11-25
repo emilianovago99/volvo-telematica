@@ -1,4 +1,18 @@
-import { ContactShadows, Html, Line, OrbitControls, RoundedBox, useTexture } from "@react-three/drei";
+import {
+  AdaptiveDpr,
+  ContactShadows,
+  Environment,
+  Grid,
+  Html,
+  Lightformer,
+  Line,
+  OrbitControls,
+  PerformanceMonitor,
+  RoundedBox,
+  useTexture,
+} from "@react-three/drei";
+import { Bloom, EffectComposer, SMAA, ToneMapping } from "@react-three/postprocessing";
+import { ToneMappingMode } from "postprocessing";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import {
   createContext,
@@ -1368,8 +1382,8 @@ function Tag({ position, estado, children }: { position: V3; estado: Estado | un
   // del gemelo: se ocultan (el modelo sigue mostrando el estado con sus colores).
   return (
     <Html position={position} center zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
-      <div className="flex items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-surface/95 px-2.5 py-1 text-xs font-medium text-ink shadow-sm max-sm:hidden">
-        <span className="size-2 rounded-full" style={{ background: stateColor(estado) }} />
+      <div className="glass flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium text-ink max-sm:hidden">
+        <span className="size-2 rounded-full ring-2 ring-white" style={{ background: stateColor(estado) }} />
         {children}
         {estado === "atencion" && <span className="text-warn">· Atención</span>}
       </div>
@@ -1579,8 +1593,67 @@ function Escena({
         </Tag>
       )}
 
-      <ContactShadows position={[0, 0, 0]} scale={g.halfL * 2 + 10} blur={2.4} opacity={0.35} far={g.Y.top + 0.5} resolution={512} />
+      <ContactShadows position={[0, 0.002, 0]} scale={g.halfL * 2 + 10} blur={2.2} opacity={0.5} far={g.Y.top + 0.5} resolution={512} color="#0b1b3f" />
     </>
+  );
+}
+
+// ---------------------------------------------------------------- Estudio (luz, piso y efectos)
+/** Color del estudio: fondo, niebla y desvanecido del piso (mismo tono que el contenedor HTML). */
+const ESTUDIO = "#e9eff8";
+
+/**
+ * Entorno de luz procedural: "softboxes" (Lightformer) renderizados una sola vez a un cubemap. Da reflejos
+ * reales a la pintura metalizada y al vidrio sin descargar un HDRI (el CSP solo permite recursos propios).
+ */
+function Iluminacion() {
+  return (
+    <Environment resolution={256} frames={1} environmentIntensity={0.85}>
+      {/* Techo de estudio: tres paneles largos que corren a lo largo del autobús */}
+      {[-4, 0, 4].map((z) => (
+        <Lightformer key={z} form="rect" intensity={2.2} position={[0, 9, z]} rotation-x={Math.PI / 2} scale={[24, 1.6, 1]} />
+      ))}
+      {/* Laterales: líneas de brillo sobre los costados */}
+      <Lightformer form="rect" intensity={1.4} position={[0, 2.5, 12]} scale={[30, 2.2, 1]} />
+      <Lightformer form="rect" intensity={0.9} position={[0, 2.5, -12]} rotation-y={Math.PI} scale={[30, 2.2, 1]} />
+      {/* Contraluz frío de marca (azul cielo) y relleno cálido al frente */}
+      <Lightformer form="ring" color="#7cc8ff" intensity={2.5} position={[-14, 4, -6]} scale={5} onUpdate={(o) => o.lookAt(0, 0, 0)} />
+      <Lightformer form="circle" color="#fff3df" intensity={1.6} position={[14, 5, 4]} scale={4} onUpdate={(o) => o.lookAt(0, 0, 0)} />
+    </Environment>
+  );
+}
+
+/** Piso del estudio: retícula técnica que se desvanece en la niebla (lectura de "gemelo digital"). */
+function Piso() {
+  return (
+    <Grid
+      position={[0, -0.005, 0]}
+      infiniteGrid
+      cellSize={0.5}
+      cellThickness={0.6}
+      cellColor="#c9d5e6"
+      sectionSize={2.5}
+      sectionThickness={1}
+      sectionColor="#a9bad3"
+      fadeDistance={42}
+      fadeStrength={1.6}
+      followCamera={false}
+    />
+  );
+}
+
+/**
+ * Posproceso: un bloom leve que solo toca lo que de verdad brilla (LED del Arduino, pulsos, faros), el mismo
+ * tono ACES del renderizador (el compositor lo omite) y SMAA. Se apaga si el equipo no da el ancho.
+ * Sin oclusión ambiental (N8AO): lavaba los colores y dejaba artefactos en el horizonte de la retícula.
+ */
+function Efectos() {
+  return (
+    <EffectComposer multisampling={0} enableNormalPass={false}>
+      <Bloom mipmapBlur luminanceThreshold={0.95} luminanceSmoothing={0.2} intensity={0.45} />
+      <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+      <SMAA />
+    </EffectComposer>
   );
 }
 
@@ -1600,6 +1673,7 @@ export function BusTwin3D({
   distancia = 1,
   lectura,
   stale = false,
+  calidad = "basica",
 }: {
   sensores?: Sensores;
   /** Datos del FMS Gateway (vista "instalación"). */
@@ -1620,8 +1694,17 @@ export function BusTwin3D({
   stale?: boolean;
   /** Factor de alejamiento de la cámara (1 = encuadre normal). */
   distancia?: number;
+  /**
+   * "estudio": fondo, piso con retícula, niebla y posproceso (gemelo principal).
+   * "basica": solo la luz de entorno, fondo transparente (vistas previas, p. ej. el editor de estilos).
+   */
+  calidad?: "estudio" | "basica";
 }) {
   const geo = useMemo(() => makeGeo(modelo), [modelo]);
+  // El posproceso se retira si el equipo no sostiene la tasa de cuadros (PerformanceMonitor).
+  const [efectos, setEfectos] = useState(true);
+  const [listo, setListo] = useState(false);
+  const estudio = calidad === "estudio";
   // En cuanto el usuario arrastra el modelo, el giro automático se detiene y la cámara se queda donde la dejó.
   const [tocado, setTocado] = useState(false);
   const interior = view !== "exterior";
@@ -1641,7 +1724,9 @@ export function BusTwin3D({
       : "");
 
   return (
-    <div className={className} role="img" aria-label={descripcion}>
+    <div className={`relative ${className}`} role="img" aria-label={descripcion}>
+      {/* Mientras se compila la escena: un velo con brillo (sin saltos de diseño, el lienzo ya ocupa su sitio). */}
+      {!listo && <div aria-hidden className="shimmer pointer-events-none absolute inset-0 z-10" />}
       <Canvas
         camera={{
           position: (() => {
@@ -1651,10 +1736,22 @@ export function BusTwin3D({
           fov: 35,
         }}
         dpr={[1, 2]}
+        gl={{ antialias: !estudio, powerPreference: "high-performance" }}
+        onCreated={() => requestAnimationFrame(() => setListo(true))}
+        className={`transition-opacity duration-500 ${listo ? "opacity-100" : "opacity-0"}`}
       >
-        <hemisphereLight args={["#ffffff", "#b9c0c8", 1.1]} />
-        <directionalLight position={[8, 12, 6]} intensity={1.4} />
-        <directionalLight position={[-6, 6, -8]} intensity={0.4} />
+        {estudio && <color attach="background" args={[ESTUDIO]} />}
+        {estudio && <fog attach="fog" args={[ESTUDIO, 26, 58]} />}
+        <hemisphereLight args={["#ffffff", "#b9c0c8", estudio ? 0.55 : 0.8]} />
+        <directionalLight position={[8, 12, 6]} intensity={estudio ? 1.1 : 1.2} />
+        <directionalLight position={[-6, 6, -8]} intensity={0.35} />
+        <Suspense fallback={null}>
+          <Iluminacion />
+        </Suspense>
+        {estudio && <Piso />}
+        <AdaptiveDpr pixelated={false} />
+        {estudio && <PerformanceMonitor onDecline={() => setEfectos(false)} flipflops={2} onFallback={() => setEfectos(false)} />}
+        {estudio && efectos && <Efectos />}
 
         <GeoCtx.Provider value={geo}>
           <LibreaCtx.Provider value={librea}>

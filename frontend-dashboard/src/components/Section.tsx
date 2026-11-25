@@ -15,10 +15,11 @@ export function Section({
   className?: string;
 }) {
   return (
-    <section className={`rounded-xl border border-line bg-surface shadow-[0_1px_2px_rgb(16_24_40/0.05)] ${className}`}>
+    <section className={`card ${className}`}>
       <header className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4 pb-3">
-        <div className="flex items-center gap-2">
-          <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
+        <div className="flex items-center gap-2.5">
+          <span aria-hidden className="h-4 w-1 rounded-full bg-linear-to-b from-accent to-sky" />
+          <h2 className="text-[15px] font-semibold tracking-tight text-ink">{title}</h2>
           {meta}
         </div>
         {action}
@@ -36,7 +37,7 @@ export function Label({ children, className = "" }: { children: ReactNode; class
 /** Conteo pequeño junto a un título. */
 export function Count({ n, label }: { n: number; label: string }) {
   return (
-    <span className="tabular rounded-full bg-canvas px-2 py-0.5 text-xs font-medium text-muted" aria-label={`${n} ${label}`}>
+    <span className="tabular rounded-full bg-chrome px-2 py-0.5 text-xs font-semibold text-muted" aria-label={`${n} ${label}`}>
       {n}
     </span>
   );

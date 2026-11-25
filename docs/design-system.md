@@ -13,7 +13,7 @@ este documento explica **por qué** son así.
 | **Identidad** | **Linked Buses**. Logo "C · Ruta circular": una lista enlazada circular (anillo con flecha y nodos) que también es una ruta de autobús, con un autobús de frente al centro. Nombre en dos tonos: **Linked** en azul rey, **Buses** en marino. Sin logotipos, nombres ni layouts de productos de terceros. El escudo de los Gatos Negros aparece **solo en el autobús 3D**. |
 | **Layout** | Selector de unidades en tarjetas → gemelo 3D como protagonista + indicadores → alertas y tendencias → ciberseguridad. |
 | **Densidad** | Media: tarjetas con `p-4`/`p-5`, separación `gap-6`. |
-| **Movimiento** | Mínimo: transiciones de 200 ms en hover; giro lento del 3D con botón de pausa; transición de cámara entre vistas. Todo se desactiva con *reducir movimiento*. |
+| **Movimiento** | Sobrio, con significado: indicador que se desliza en pestañas y controles segmentados, entrada escalonada de paneles, números que se deslizan al nuevo valor, avisos que entran y salen; giro lento del 3D con botón de pausa y transición de cámara entre vistas. Librería `motion` (`MotionConfig reducedMotion="user"` en `main.tsx`): con *reducir movimiento* se omiten las transformaciones. |
 
 ## Logo e íconos
 
@@ -62,23 +62,37 @@ supera 5:1.
 
 ## Tipografía
 
-- Fuente del sistema (`system-ui`). El CSP de nginx (`default-src 'self'`) bloquea fuentes externas; si se
-  quiere una fuente propia (p. ej. Plus Jakarta Sans, sugerida por el análisis), hay que **autoalojarla**
-  (paquete `@fontsource`) en lugar de usar Google Fonts.
+- **Plus Jakarta Sans** (variable), **autoalojada** con `@fontsource-variable/plus-jakarta-sans` (Vite la
+  empaqueta en `/assets/`). El CSP de nginx (`default-src 'self'`) bloquea Google Fonts; `system-ui` queda de
+  respaldo.
 - Tamaño mínimo 12 px (`text-xs`); cuerpo 14 px (`text-sm`); `line-height` 1.5.
 - Etiquetas de campo y encabezados de tabla: `Label` (12 px, `font-medium`, `muted`, sin mayúsculas forzadas).
-- Títulos: `font-semibold`, 15 px en tarjetas y 24 px en la página.
+- Títulos: `font-semibold tracking-tight`, 15 px en tarjetas (con la barrita de marca azul rey → cielo) y
+  26 px `font-bold` en la página.
 - Números: `.tabular` (cifras de ancho fijo) para que no "bailen" al actualizarse.
+
+## Elevación y superficies
+
+| Token / utilidad | Uso |
+|---|---|
+| `--shadow-card` | Reposo de tarjetas (`card`: `rounded-2xl`, borde `line`, fondo `surface`). |
+| `--shadow-raised` | Hover de tarjetas y el gemelo 3D. |
+| `--shadow-float` | Menús, avisos emergentes, diálogos. |
+| `glass` | Controles sobre el lienzo 3D (blanco 78 %, desenfoque 12 px). |
+
+Fondo de página: `canvas` con dos halos muy tenues (azul rey y cielo) arriba. Barra superior translúcida con un
+filo de marca de 2 px. Las pestañas quedan fijas bajo la barra al hacer scroll.
 
 ## Componentes
 
 | Componente | Archivo | Notas |
 |---|---|---|
 | Barra superior | `TopBar.tsx` | `Brand` (isotipo + nombre), píldora de conexión (`role="status"`), avatar con iniciales, "Salir". |
-| Selector de unidades | `UnitSwitcher.tsx` | Tarjetas con `aria-pressed`, estado, última lectura y alertas; scroll horizontal en móvil. |
+| Selector de unidades | `UnitSwitcher.tsx` | Filtros en `Segmented`; tarjetas con `aria-pressed`, filo de estado a la izquierda, anillo de selección que se desliza, última lectura y alertas; scroll horizontal en móvil. |
+| Control segmentado | `ui/motion.tsx` → `Segmented` | Botones `aria-pressed` en `role="group"`; indicador azul con `layoutId` (único por instancia). |
 | Chip de estado | `Status.tsx` | Normal / Atención (con triángulo) / Sin datos. |
 | Gemelo digital | `TwinCard.tsx`, `BusTwin3D.tsx` | Vista exterior/interior, pausa del giro, etiquetas flotantes con valores, `role="img"` con descripción. |
-| Indicadores | `SensorCards.tsx` | 2×2, valor grande, rango de referencia, barra de nivel, "Fuera de rango" con ícono. |
+| Indicadores | `SensorCards.tsx` | 2×2, valor grande animado (`AnimatedNumber`), **barra de rango** con la zona aceptable sombreada y marcador en el valor (decorativa: el texto da el rango), "Fuera de rango" con ícono. |
 | Tarjeta de sección | `Section.tsx` | Título + conteo (`Count`) + acción. |
 | Alertas | `AlertList.tsx` | Ícono de severidad con nombre accesible, hora relativa (hora exacta en `title`). |
 | Tendencias | `TrendChart.tsx` | Botones `aria-pressed` + resumen textual (actual/mín/máx) como alternativa a la gráfica. |
@@ -120,6 +134,17 @@ Todas llevan la rotulación **VOLVO** (texto, sin el emblema oficial) en frente,
   **pantalla completa**, para no atrapar el scroll de la página.
 - **Pantalla completa** con la API Fullscreen (Esc para salir); si el navegador no la permite, el panel se
   expande sobre la página.
+- **Estudio** (`calidad="estudio"`, solo el gemelo principal; las vistas previas usan `"basica"`):
+  - Luz de entorno **procedural** (`Environment` + `Lightformer` de drei: paneles de techo, laterales, contraluz
+    azul cielo): reflejos reales en pintura y vidrio **sin descargar HDRI** (el CSP solo permite recursos propios;
+    no usar `preset`, que baja archivos de un CDN).
+  - Piso con retícula técnica (`Grid`) que se desvanece en la niebla del color del fondo (`#e9eff8`).
+  - Posproceso (`@react-three/postprocessing`): Bloom leve (solo lo que brilla: LED, pulsos, faros),
+    `ToneMapping` ACES (el compositor omite el del renderizador) y SMAA. `PerformanceMonitor` lo apaga si el
+    equipo no sostiene los cuadros; `AdaptiveDpr` baja la resolución al interactuar. Se descartó N8AO: lavaba
+    los colores y dejaba artefactos en el horizonte de la retícula.
+  - Controles en vidrio esmerilado (`glass`), insignia **En vivo / Sin datos recientes / Esperando datos** y velo
+    de carga mientras se compila la escena.
 
 **Añadir un modelo o una librea:** una entrada en `MODELOS` / `LIBREAS` y su asignación en `MODELO_POR_BUS` /
 `LIBREA_POR_EMPRESA`. El modelo de cada unidad debería venir del backend (`telematica.buses.modelo`); hoy

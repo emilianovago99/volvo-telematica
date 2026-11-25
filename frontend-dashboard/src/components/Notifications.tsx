@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { formatHora, formatRelativo } from "../lib/format";
 import type { AlertEvent } from "../types/telemetry";
@@ -195,14 +196,18 @@ export function AlertToasts({
     timers.current.push(window.setTimeout(() => setToasts((t) => t.filter((x) => !ids.has(alertKey(x)))), TOAST_MS));
   }, [alerts]);
 
-  if (toasts.length === 0) return null;
   return (
     // Móvil: anclado a ambos lados (left + right). Un ancho con 100vw se retroalimentaba con el ancho de la página.
     <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col gap-2 sm:left-auto sm:w-[22rem]">
+      <AnimatePresence initial={false}>
       {toasts.map((a) => (
-        <div
+        <motion.div
           key={alertKey(a)}
-          className="pointer-events-auto flex items-start gap-3 rounded-xl border border-line bg-surface p-3 shadow-[0_12px_32px_rgb(16_24_40/0.14)]"
+          layout
+          initial={{ opacity: 0, y: 16, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, x: 24, transition: { duration: 0.15 } }}
+          className="pointer-events-auto relative flex items-start gap-3 overflow-hidden rounded-2xl border border-line bg-surface/95 p-3 shadow-[var(--shadow-float)] backdrop-blur"
         >
           <span className="mt-0.5">
             <SeverityIcon severidad={a.severidad} />
@@ -229,8 +234,9 @@ export function AlertToasts({
           >
             ×
           </button>
-        </div>
+        </motion.div>
       ))}
+      </AnimatePresence>
     </div>
   );
 }

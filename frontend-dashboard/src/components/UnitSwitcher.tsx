@@ -1,6 +1,11 @@
+import { motion } from "motion/react";
 import { useState } from "react";
 import { formatRelativo } from "../lib/format";
 import { StatusChip, type UnitStatus } from "./Status";
+import { Segmented } from "./ui/motion";
+
+/** Color del filo izquierdo de cada tarjeta (refuerza el chip de estado, que lleva el texto). */
+const FILO: Record<UnitStatus, string> = { normal: "bg-ok", atencion: "bg-warn", sin_datos: "bg-line" };
 
 export interface UnitItem {
   id: string;
@@ -49,21 +54,14 @@ export function UnitSwitcher({
   return (
     <div className="space-y-3">
       {units.length > 1 && (
-        <div role="group" aria-label="Filtrar unidades" className="flex flex-wrap gap-2">
-          {FILTROS.map((f) => (
-            <button
-              key={f.id}
-              aria-pressed={filtro === f.id}
-              onClick={() => setFiltro(f.id)}
-              className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors duration-200 ${
-                filtro === f.id ? "border-accent bg-accent text-white" : "border-line bg-surface text-muted hover:text-ink"
-              }`}
-            >
-              {f.label}
-              <span className="tabular opacity-80">{f.n}</span>
-            </button>
-          ))}
-        </div>
+        <Segmented
+          options={FILTROS.map((f) => ({ id: f.id, label: f.label, n: f.n }))}
+          value={filtro}
+          onChange={setFiltro}
+          label="Filtrar unidades"
+          layoutId="unit-filter"
+          size="sm"
+        />
       )}
 
       {visibles.length === 0 ? (
@@ -71,24 +69,35 @@ export function UnitSwitcher({
           Ninguna unidad coincide con este filtro.
         </p>
       ) : (
-        <div role="group" aria-label="Unidades" className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+        <div role="group" aria-label="Unidades" className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 pt-1 sm:mx-0 sm:px-0">
           {visibles.map((u) => {
             const active = u.id === selected;
             return (
-              <button
+              <motion.button
                 key={u.id}
+                layout="position"
                 onClick={() => onSelect(u.id)}
                 aria-pressed={active}
-                className={`w-64 shrink-0 rounded-xl border bg-surface p-4 text-left transition-colors duration-200 ${
-                  active ? "border-accent ring-1 ring-accent" : "border-line hover:border-subtle"
+                whileHover={{ y: -2 }}
+                whileTap={{ scale: 0.98 }}
+                className={`relative w-64 shrink-0 overflow-hidden rounded-2xl border bg-surface p-4 pl-5 text-left shadow-[var(--shadow-card)] transition-[border-color,box-shadow] duration-200 hover:shadow-[var(--shadow-raised)] ${
+                  active ? "border-transparent" : "border-line"
                 }`}
               >
+                <span aria-hidden className={`absolute inset-y-3 left-0 w-1 rounded-r-full ${FILO[u.status]}`} />
+                {active && (
+                  <motion.span
+                    layoutId="unit-active"
+                    aria-hidden
+                    className="pointer-events-none absolute inset-0 rounded-2xl ring-2 ring-accent ring-inset"
+                  />
+                )}
                 <span className="flex items-center justify-between gap-2">
                   <span className="tabular truncate text-sm font-semibold text-ink">{u.id}</span>
                   <StatusChip status={u.status} />
                 </span>
                 <span className="mt-1 block text-xs text-subtle">{u.modelo}</span>
-                <span className="mt-2 block text-xs text-muted">
+                <span className="mt-3 block border-t border-line/70 pt-2.5 text-xs text-muted">
                   {u.ultima ? (
                     u.stale ? (
                       <span className="font-medium text-warn">Sin datos recientes · {formatRelativo(u.ultima, now)}</span>
@@ -99,11 +108,15 @@ export function UnitSwitcher({
                     "Esperando primer mensaje"
                   )}
                 </span>
-                <span className="mt-1 block text-xs text-subtle">
-                  {u.ultima ? `${u.sensores} ${u.sensores === 1 ? "sensor" : "sensores"}` : "Sensores sin reportar"}
-                  {u.alertas > 0 && ` · ${u.alertas} ${u.alertas === 1 ? "alerta" : "alertas"}`}
+                <span className="mt-1 flex items-center gap-2 text-xs text-subtle">
+                  <span>{u.ultima ? `${u.sensores} ${u.sensores === 1 ? "sensor" : "sensores"}` : "Sensores sin reportar"}</span>
+                  {u.alertas > 0 && (
+                    <span className="tabular rounded-full bg-warn-soft px-1.5 py-px font-medium text-warn">
+                      {u.alertas} {u.alertas === 1 ? "alerta" : "alertas"}
+                    </span>
+                  )}
                 </span>
-              </button>
+              </motion.button>
             );
           })}
         </div>

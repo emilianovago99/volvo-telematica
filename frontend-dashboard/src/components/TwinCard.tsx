@@ -5,6 +5,7 @@ import type { Estado } from "../lib/sensors";
 import type { Sensores, Vehiculo } from "../types/telemetry";
 import { BusTwin3D, type TwinApi, type TwinView } from "./BusTwin3D";
 import { IconCollapse, IconExpand, IconMinus, IconPlus, IconReset } from "./icons";
+import { Segmented } from "./ui/motion";
 
 const VIEWS: { id: TwinView; label: string }[] = [
   { id: "exterior", label: "Exterior" },
@@ -87,8 +88,8 @@ export function TwinCard({
     <section
       ref={sectionRef}
       aria-label="Gemelo digital"
-      className={`overflow-hidden border-line bg-linear-to-b from-[#eef3fb] to-[#dce6f4] ${
-        expanded ? "fixed inset-0 z-50 h-dvh w-screen" : "relative rounded-xl border"
+      className={`overflow-hidden border-line bg-[#e9eff8] ${
+        expanded ? "fixed inset-0 z-50 h-dvh w-screen" : "relative rounded-2xl border shadow-[var(--shadow-raised)]"
       }`}
     >
       {/* Móvil: encabezado y controles ARRIBA del lienzo (en escritorio y pantalla completa flotan encima). */}
@@ -97,10 +98,14 @@ export function TwinCard({
           expanded ? "absolute inset-x-0 top-0" : "relative pb-0 sm:absolute sm:inset-x-0 sm:top-0 sm:pb-4"
         }`}
       >
-        <div>
-          <h2 className="text-[15px] font-semibold text-ink">
-            Gemelo digital{expanded && busId ? ` · ${busId}` : ""}
-          </h2>
+        {/* Sobre el lienzo (escritorio y pantalla completa) va en vidrio: el texto no se pierde contra el modelo. */}
+        <div className={`max-w-md ${expanded ? "glass rounded-xl px-3 py-2" : "sm:glass sm:rounded-xl sm:px-3 sm:py-2"}`}>
+          <div className="flex items-center gap-2">
+            <h2 className="text-[15px] font-semibold tracking-tight text-ink">
+              Gemelo digital{expanded && busId ? ` · ${busId}` : ""}
+            </h2>
+            <LiveBadge stale={stale} sinDatos={!lectura} />
+          </div>
           <p className="text-xs font-medium text-ink/80">{describirModelo(modelo)}</p>
           <p className={`text-xs text-muted ${expanded ? "" : "hidden sm:block"}`}>
             {view === "instalacion"
@@ -117,25 +122,12 @@ export function TwinCard({
           </p>
         </div>
         <div className="pointer-events-auto flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Vista del modelo" className="inline-flex rounded-lg bg-surface/90 p-1 shadow-sm">
-            {VIEWS.map((v) => (
-              <button
-                key={v.id}
-                aria-pressed={view === v.id}
-                onClick={() => setView(v.id)}
-                className={`min-h-8 rounded-md px-3 text-sm font-medium transition-colors duration-200 ${
-                  view === v.id ? "bg-accent text-white" : "text-muted hover:text-ink"
-                }`}
-              >
-                {v.label}
-              </button>
-            ))}
-          </div>
+          <Segmented options={VIEWS} value={view} onChange={setView} label="Vista del modelo" layoutId="twin-view" tono="glass" />
           {onEstilo && (
             <button
               onClick={onEstilo}
               title="Colores y estilo del autobús"
-              className="min-h-10 rounded-lg bg-surface/90 px-3 text-sm font-medium text-ink shadow-sm transition-colors duration-200 hover:bg-surface"
+              className="glass min-h-10 rounded-xl px-3 text-sm font-medium text-ink transition-colors duration-200 hover:bg-white"
             >
               Estilo
             </button>
@@ -144,7 +136,7 @@ export function TwinCard({
             <button
               aria-pressed={rotate}
               onClick={() => setRotate((r) => !r)}
-              className="min-h-10 rounded-lg bg-surface/90 px-3 text-sm font-medium text-ink shadow-sm transition-colors duration-200 hover:bg-surface"
+              className="glass min-h-10 rounded-xl px-3 text-sm font-medium text-ink transition-colors duration-200 hover:bg-white"
             >
               {rotate ? "Pausar giro" : "Girar"}
             </button>
@@ -169,11 +161,12 @@ export function TwinCard({
         className={expanded ? "h-full w-full" : "h-[300px] w-full sm:h-[460px]"}
         lectura={lectura}
         stale={stale}
+        calidad="estudio"
       />
 
       {/* Zoom y restablecer: siempre disponibles con botones (teclado y táctil). */}
       <div
-        className={`absolute right-3 z-30 flex gap-1 rounded-lg bg-surface/90 p-1 shadow-sm ${
+        className={`glass absolute right-3 z-30 flex gap-1 rounded-xl p-1 ${
           expanded ? "bottom-3 flex-col" : "bottom-12 flex-row sm:bottom-3 sm:flex-col"
         }`}
       >
@@ -190,7 +183,9 @@ export function TwinCard({
 
       <ul
         className={`pointer-events-none flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted ${
-          expanded ? "absolute bottom-3 left-4" : "relative px-4 pb-3 pt-1 sm:absolute sm:bottom-3 sm:left-4 sm:p-0"
+          expanded
+            ? "glass absolute bottom-3 left-4 rounded-full px-3 py-1.5"
+            : "relative px-4 pb-3 pt-1 sm:glass sm:absolute sm:bottom-3 sm:left-4 sm:rounded-full sm:px-3 sm:py-1.5"
         }`}
         aria-hidden
       >
@@ -226,12 +221,27 @@ function ToolButton({
       onClick={onClick}
       aria-label={label}
       title={label}
-      className={`grid size-10 place-items-center text-ink transition-colors duration-200 hover:bg-canvas ${
-        flat ? "rounded-md" : "rounded-lg bg-surface/90 shadow-sm"
+      className={`grid size-10 place-items-center text-ink transition-colors duration-200 ${
+        flat ? "rounded-lg hover:bg-chrome/70" : "glass rounded-xl hover:bg-white"
       }`}
     >
       {children}
     </button>
+  );
+}
+
+/** "En vivo" (pulso) / "Sin datos recientes" / "Esperando datos": de un vistazo, si lo que se ve es actual. */
+function LiveBadge({ stale, sinDatos }: { stale: boolean; sinDatos: boolean }) {
+  const [txt, cls, dot] = sinDatos
+    ? ["Esperando datos", "text-muted", "bg-subtle"]
+    : stale
+      ? ["Sin datos recientes", "text-warn", "bg-warn"]
+      : ["En vivo", "text-ok", "bg-ok live-dot text-ok"];
+  return (
+    <span className={`glass inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold ${cls}`}>
+      <span aria-hidden className={`size-1.5 rounded-full ${dot}`} />
+      {txt}
+    </span>
   );
 }
 

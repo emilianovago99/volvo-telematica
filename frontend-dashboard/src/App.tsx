@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EmpresaEditor, EmpresaTag } from "./components/EmpresaSwitcher";
 import { EstilosDialog } from "./components/EstilosDialog";
@@ -280,7 +281,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
       : nUnidades;
 
   const detalle = busId && (
-    <div id="detalle-unidad" className="scroll-mt-20 space-y-6">
+    <div id="detalle-unidad" className="scroll-mt-32 space-y-6">
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <TwinCard
@@ -298,7 +299,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
 
         <div className="space-y-4">
           <div className="flex items-baseline justify-between gap-2">
-            <h2 className="tabular text-[15px] font-semibold text-ink">{busId}</h2>
+            <h2 className="tabular text-lg font-semibold tracking-tight text-ink">{busId}</h2>
             {latest && (
               <span className="tabular text-xs text-muted">
                 Lectura {formatHora(latest.timestamp)}
@@ -435,7 +436,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
           <div className="min-w-0">
             <div className="flex items-center gap-2.5">
               {tecnico && actual && <EmpresaTag empresa={actual.empresa} />}
-              <h1 ref={tituloRef} tabIndex={-1} className="text-2xl font-semibold tracking-tight text-ink outline-none">
+              <h1 ref={tituloRef} tabIndex={-1} className="text-[26px] font-bold leading-tight tracking-tight text-ink outline-none">
                 {titulo}
               </h1>
               {empresasApi.puedeEditar && !chofer && actual?.empresa.id && (
@@ -452,7 +453,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
             {editandoEmpresa && actual && (
               <EmpresaEditor empresa={actual.empresa} api={empresasApi} onClose={() => setEditandoEmpresa(false)} />
             )}
-            <p className="tabular text-sm text-muted">
+            <p className="tabular mt-1 text-sm text-muted">
               {subtitulo ? `${subtitulo} · ` : ""}
               {tecnico ? "Confiabilidad del producto en operación." : "Estado en vivo de los sistemas de carrocería."}
             </p>
@@ -465,7 +466,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
               <select
                 value={actual?.empresa.id ?? ""}
                 onChange={(e) => navegar({ empresa: e.target.value || null, bus: "" })}
-                className="h-9 rounded-lg border border-line bg-surface px-2 text-sm text-ink"
+                className="h-10 rounded-xl border border-line bg-surface px-3 text-sm font-medium text-ink shadow-[var(--shadow-card)] transition-colors hover:border-subtle/60"
               >
                 <option value="">Todas las empresas</option>
                 {empresas.map((e) => (
@@ -477,40 +478,62 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
         </div>
 
         {pestanas.length > 0 && pestana && (
-          <nav aria-label="Secciones" className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+          <nav aria-label="Secciones" className="sticky top-16 z-30 -mx-4 overflow-x-auto bg-canvas/80 px-4 backdrop-blur-md sm:mx-0 sm:rounded-xl sm:px-0">
             <ul className="flex min-w-max gap-1 border-b border-line">
-              {pestanas.map((p) => (
-                <li key={p.id}>
-                  <button
-                    onClick={() => navegar({ tab: p.id })}
-                    aria-current={p.id === pestana.id ? "page" : undefined}
-                    className={`-mb-px min-h-10 border-b-2 px-4 text-sm font-medium transition-colors duration-200 ${
-                      p.id === pestana.id ? "border-accent text-accent" : "border-transparent text-muted hover:text-ink"
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                </li>
-              ))}
+              {pestanas.map((p) => {
+                const activa = p.id === pestana.id;
+                return (
+                  <li key={p.id} className="relative">
+                    <button
+                      onClick={() => navegar({ tab: p.id })}
+                      aria-current={activa ? "page" : undefined}
+                      className={`relative min-h-11 rounded-t-lg px-4 text-sm font-medium transition-colors duration-200 ${
+                        activa ? "text-accent" : "text-muted hover:bg-chrome/50 hover:text-ink"
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                    {activa && (
+                      <motion.span
+                        layoutId="tab-underline"
+                        aria-hidden
+                        className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-accent"
+                      />
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </nav>
         )}
 
-        {pestana?.id === "auditoria" ? (
-          <AuditLog remoto={remoto} />
-        ) : (
-          <>
-            {conDetalle && (
-              <div className="space-y-6">
-                {/* El chofer solo opera una unidad: no hay nada que elegir. */}
-                {!chofer && <UnitSwitcher units={units} selected={busId} onSelect={setBusSel} now={now} />}
-                {chofer && !busId && <p className="text-sm text-muted">Tu cuenta no tiene una unidad asignada.</p>}
-                {detalle}
-              </div>
+        {/* Cambio de pestaña: el contenido entra con un leve desvanecido (sin salida, para no retrasar la vista). */}
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.div
+            key={pestana?.id ?? "unidad"}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, transition: { duration: 0.08 } }}
+            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-6"
+          >
+            {pestana?.id === "auditoria" ? (
+              <AuditLog remoto={remoto} />
+            ) : (
+              <>
+                {conDetalle && (
+                  <div className="space-y-6">
+                    {/* El chofer solo opera una unidad: no hay nada que elegir. */}
+                    {!chofer && <UnitSwitcher units={units} selected={busId} onSelect={setBusSel} now={now} />}
+                    {chofer && !busId && <p className="text-sm text-muted">Tu cuenta no tiene una unidad asignada.</p>}
+                    {detalle}
+                  </div>
+                )}
+                {panelesFlota}
+              </>
             )}
-            {panelesFlota}
-          </>
-        )}
+          </motion.div>
+        </AnimatePresence>
       </main>
     </div>
   );
@@ -599,7 +622,11 @@ function Gate({ status, motivo }: { status: SessionStatus; motivo: SignedOutReas
 
   return (
     <main className="grid min-h-dvh place-items-center px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-line bg-surface p-8 shadow-[0_8px_24px_rgb(16_24_40/0.06)]">
+      <motion.div
+        initial={{ opacity: 0, y: 12, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        className="w-full max-w-sm rounded-2xl border border-line bg-surface p-8 shadow-[var(--shadow-float)]"
+      >
         <Brand />
 
         {status === "error" ? (
@@ -634,7 +661,7 @@ function Gate({ status, motivo }: { status: SessionStatus; motivo: SignedOutReas
             </a>
           </>
         )}
-      </div>
+      </motion.div>
     </main>
   );
 }

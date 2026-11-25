@@ -1,4 +1,6 @@
+import { motion } from "motion/react";
 import { useState, type ReactNode } from "react";
+import { itemReveal, listReveal } from "../ui/motion";
 import type { LayoutApi } from "../../hooks/useLayout";
 import { ANCHOS, widgetDef, type Ancho, type WidgetItem } from "../../lib/layout";
 
@@ -134,15 +136,17 @@ export function WidgetGrid({
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-6 lg:items-start">
+      <motion.div variants={listReveal} initial="hidden" animate="shown" className="grid gap-6 lg:grid-cols-6 lg:items-start">
         {vistas.map(({ item, view }, idx) => {
           // Al personalizar se ven los anchos reales; fuera de ese modo, las filas se completan.
           const cols = editando ? COLUMNAS[item.ancho] : columnas[idx];
           const def = widgetDef(item.id);
           const span = SPAN[cols] ?? "lg:col-span-6";
           return (
+            // Envoltura animada (entrada escalonada y reacomodo suave al reordenar); la sección conserva el
+            // arrastre nativo de HTML5, que choca con los gestos de motion si se pone en el mismo elemento.
+            <motion.div key={item.id} layout="position" variants={itemReveal} className={`min-w-0 ${span}`}>
             <section
-              key={item.id}
               id={`widget-${item.id}`}
               aria-label={def?.titulo}
               draggable={editando}
@@ -166,16 +170,20 @@ export function WidgetGrid({
                 setArrastrando(undefined);
                 setSobre(undefined);
               }}
-              className={`min-w-0 scroll-mt-24 rounded-xl border bg-surface shadow-[0_1px_2px_rgb(16_24_40/0.05)] transition-[border-color,opacity] duration-150 ${span} ${
+              className={`h-full min-w-0 scroll-mt-32 rounded-2xl border bg-surface shadow-[var(--shadow-card)] transition-[border-color,opacity,box-shadow] duration-200 hover:shadow-[var(--shadow-raised)] ${
                 editando ? "cursor-grab border-dashed border-subtle/60" : "border-line"
               } ${sobre === item.id && arrastrando !== item.id ? "border-accent ring-2 ring-accent/30" : ""} ${
                 arrastrando === item.id ? "opacity-50" : ""
               }`}
             >
               <header className="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 pt-4">
-                <div className="flex min-w-0 items-center gap-2">
-                  {editando && <span aria-hidden className="select-none text-subtle">⠿</span>}
-                  <h2 className="text-[15px] font-semibold text-ink">{def?.titulo}</h2>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  {editando ? (
+                    <span aria-hidden className="select-none text-subtle">⠿</span>
+                  ) : (
+                    <span aria-hidden className="h-4 w-1 rounded-full bg-linear-to-b from-accent to-sky" />
+                  )}
+                  <h2 className="text-[15px] font-semibold tracking-tight text-ink">{def?.titulo}</h2>
                   {view.meta}
                 </div>
                 {editando ? (
@@ -191,9 +199,10 @@ export function WidgetGrid({
               </header>
               <div className="px-5 pb-5">{view.body}</div>
             </section>
+            </motion.div>
           );
         })}
-      </div>
+      </motion.div>
 
       {vistas.length === 0 && (
         <p className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-muted">

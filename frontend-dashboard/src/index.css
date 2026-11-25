@@ -6,8 +6,16 @@
  * Todo color de texto cumple WCAG AA (≥ 4.5:1) sobre surface, canvas y chrome.
  */
 @theme {
-  /* Fuente del sistema: el CSP de nginx (default-src 'self') bloquea fuentes externas. */
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* Plus Jakarta Sans autoalojada (@fontsource-variable, se empaqueta con Vite): el CSP de nginx
+     (default-src 'self') bloquea Google Fonts. Fuente del sistema como respaldo. */
+  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  /* Elevación: sombras en capas, frías (tinte marino), muy suaves. */
+  --shadow-card: 0 1px 2px rgb(11 27 63 / 0.04), 0 1px 1px rgb(11 27 63 / 0.03);
+  --shadow-raised: 0 1px 2px rgb(11 27 63 / 0.04), 0 8px 24px -6px rgb(11 27 63 / 0.10);
+  --shadow-float: 0 2px 4px rgb(11 27 63 / 0.05), 0 16px 40px -8px rgb(11 27 63 / 0.18);
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* Identidad Linked Buses (logo C · ruta circular): azul rey + azul cielo sobre marino.
      Contrastes medidos (WCAG) contra surface / canvas / chrome. */
@@ -49,15 +57,65 @@ html {
 }
 
 body {
-  background: var(--color-canvas);
+  /* Fondo: canvas con un halo azul muy tenue arriba (fijo, no se repite al hacer scroll). */
+  background:
+    radial-gradient(1200px 420px at 15% -120px, rgb(29 78 216 / 0.07), transparent 70%),
+    radial-gradient(900px 380px at 95% -160px, rgb(14 165 233 / 0.07), transparent 70%),
+    var(--color-canvas);
+  background-attachment: fixed;
   color: var(--color-ink);
   font-family: var(--font-sans);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01";
 }
 
 .tabular {
   font-variant-numeric: tabular-nums;
+}
+
+/* Tarjeta base del sistema (secciones, widgets, indicadores). */
+@utility card {
+  border-radius: 1rem;
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+/* Controles flotantes sobre el gemelo 3D: vidrio esmerilado claro. */
+@utility glass {
+  background: rgb(255 255 255 / 0.78);
+  border: 1px solid rgb(255 255 255 / 0.9);
+  box-shadow: 0 1px 2px rgb(11 27 63 / 0.06), 0 6px 18px -6px rgb(11 27 63 / 0.16);
+  backdrop-filter: blur(12px) saturate(1.4);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+}
+
+/* Punto "en vivo": anillo que se expande (se apaga con reducir movimiento, regla al final). */
+@keyframes ping-soft {
+  0% { transform: scale(1); opacity: 0.55; }
+  80%, 100% { transform: scale(2.4); opacity: 0; }
+}
+.live-dot {
+  position: relative;
+}
+.live-dot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: ping-soft 1.8s var(--ease-out-soft) infinite;
+}
+
+/* Carga (skeleton) del lienzo 3D. */
+@keyframes shimmer {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+.shimmer {
+  background: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.6) 50%, transparent 100%) 0 0 / 200% 100%;
+  animation: shimmer 1.6s linear infinite;
 }
 
 /* Foco visible en todo control interactivo (teclado), sin anillo al hacer clic con ratón. */

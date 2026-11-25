@@ -4,6 +4,7 @@ import { formatRelativo } from "../lib/format";
 import type { EmpresaVista } from "../lib/empresas";
 import type { AlertEvent } from "../types/telemetry";
 import { IconShield } from "./icons";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { LogoIcono } from "./Logo";
 import { NotificationBell } from "./Notifications";
@@ -11,7 +12,7 @@ import { PushAjustes } from "./PushAjustes";
 import { usePushNotificaciones } from "../hooks/usePushNotificaciones";
 
 const CONN: Record<ConnectionState, { label: string; cls: string; dot: string }> = {
-  en_linea: { label: "En línea", cls: "bg-ok-soft text-ok", dot: "bg-ok" },
+  en_linea: { label: "En línea", cls: "bg-ok-soft text-ok", dot: "bg-ok live-dot" },
   conectando: { label: "Conectando…", cls: "bg-warn-soft text-warn", dot: "bg-warn animate-pulse" },
   desconectado: { label: "Sin conexión", cls: "bg-bad-soft text-bad", dot: "bg-bad" },
 };
@@ -64,7 +65,9 @@ export function TopBar({
   const conn = CONN[state];
   const push = usePushNotificaciones(pushHabilitado);
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-surface/90 backdrop-blur">
+    <header className="sticky top-0 z-40 border-b border-line/80 bg-surface/80 backdrop-blur-xl backdrop-saturate-150">
+      {/* Filo de marca: azul rey → cielo (el "enlace" del logo) */}
+      <span aria-hidden className="absolute inset-x-0 top-0 h-0.5 bg-linear-to-r from-accent via-sky to-accent opacity-80" />
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:gap-4 sm:px-6">
         <Brand />
 
@@ -94,7 +97,7 @@ export function TopBar({
 
           <button
             onClick={onLogout}
-            className="h-9 rounded-lg border border-line px-3 text-sm font-medium text-ink transition-colors duration-200 hover:bg-canvas"
+            className="h-9 rounded-xl border border-line bg-surface px-3 text-sm font-medium text-ink shadow-[var(--shadow-card)] transition-colors duration-200 hover:border-subtle/60 hover:bg-canvas"
           >
             Salir
           </button>
@@ -134,7 +137,7 @@ function UserMenu({ user, onPermisos }: { user: User; onPermisos?: () => void })
 
   const identidad = (
     <>
-      <span aria-hidden className="grid size-9 place-items-center rounded-full bg-accent-soft text-xs font-semibold text-accent">
+      <span aria-hidden className="grid size-9 place-items-center rounded-full bg-linear-to-br from-accent to-sky-ink text-xs font-semibold text-white ring-2 ring-white shadow-[var(--shadow-card)]">
         {initials(user.username)}
       </span>
       <span className="hidden text-left leading-tight sm:block">
@@ -160,10 +163,15 @@ function UserMenu({ user, onPermisos }: { user: User; onPermisos?: () => void })
         <span aria-hidden className={`text-xs text-subtle transition-transform duration-200 ${open ? "rotate-180" : ""}`}>▾</span>
       </button>
 
+      <AnimatePresence>
       {open && (
-        <div
+        <motion.div
           role="menu"
-          className="fixed inset-x-4 top-[4.25rem] z-50 overflow-hidden rounded-xl border border-line bg-surface py-1.5 shadow-[0_12px_32px_rgb(16_24_40/0.14)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-72"
+          initial={{ opacity: 0, y: -6, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }}
+          style={{ transformOrigin: "top right" }}
+          className="fixed inset-x-4 top-[4.25rem] z-50 overflow-hidden rounded-2xl border border-line bg-surface py-1.5 shadow-[var(--shadow-float)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-72"
         >
           <p className="px-4 pb-2 pt-1.5 text-xs font-medium text-muted">Administración</p>
           <button
@@ -184,8 +192,9 @@ function UserMenu({ user, onPermisos }: { user: User; onPermisos?: () => void })
               </span>
             </span>
           </button>
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
     </div>
   );
 }

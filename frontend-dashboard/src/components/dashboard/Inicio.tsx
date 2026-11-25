@@ -43,16 +43,20 @@ function Tiles({ tiles }: { tiles: Tile[] }) {
         const contenido = (
           <>
             <dt className="text-xs font-medium text-muted">{t.label}</dt>
-            <dd className={`tabular mt-1 text-3xl font-semibold tracking-tight ${t.tono ? TONO[t.tono] : "text-ink"}`}>{t.valor}</dd>
+            <dd className={`tabular mt-1 text-3xl font-bold tracking-tight ${t.tono ? TONO[t.tono] : "text-ink"}`}>{t.valor}</dd>
             {t.nota && <dd className="mt-0.5 text-xs text-muted">{t.nota}</dd>}
           </>
         );
         return t.onClick ? (
-          <button key={t.label} onClick={t.onClick} className="rounded-lg bg-canvas px-4 py-3 text-left transition-colors duration-200 hover:bg-chrome">
+          <button
+            key={t.label}
+            onClick={t.onClick}
+            className="group relative overflow-hidden rounded-xl border border-line/70 bg-linear-to-b from-surface to-canvas px-4 py-3 text-left transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-accent/30 hover:shadow-[var(--shadow-raised)]"
+          >
             {contenido}
           </button>
         ) : (
-          <div key={t.label} className="rounded-lg bg-canvas px-4 py-3">
+          <div key={t.label} className="rounded-xl border border-line/70 bg-linear-to-b from-surface to-canvas px-4 py-3">
             {contenido}
           </div>
         );
@@ -70,7 +74,7 @@ function Lista({ titulo, vacio, children }: { titulo: string; vacio: string | fa
           <IconShield width={16} height={16} /> {vacio}
         </p>
       ) : (
-        <ul className="divide-y divide-line rounded-lg border border-line">{children}</ul>
+        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">{children}</ul>
       )}
     </div>
   );
