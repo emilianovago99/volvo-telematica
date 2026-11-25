@@ -101,7 +101,7 @@ export const LIBREAS: Record<LibreaId, Librea> = {
     id: "generica",
     alta: "#f1f3f5",
     baja: "#3b424c",
-    linea: { color: "#0b6b7d", altura: "media" },
+    linea: { color: "#1d4ed8", altura: "media" }, // azul rey de Linked Buses
     trim: "#2a2f36",
     vidrio: "#1f2d38",
     rin: "#b9c0c8",

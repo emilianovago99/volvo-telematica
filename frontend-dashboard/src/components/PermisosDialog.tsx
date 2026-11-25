@@ -128,7 +128,7 @@ export function PermisosDialog({ onClose, nombreEmpresa }: { onClose: () => void
       onClose={onClose}
       onClick={(e) => e.target === dialog.current && onClose()}
       aria-labelledby={`${id}-t`}
-      className="max-h-[calc(100vh-2rem)] w-[min(56rem,calc(100vw-2rem))] rounded-2xl border border-line bg-surface p-0 text-ink shadow-[0_16px_48px_rgb(16_24_40/0.2)] backdrop:bg-ink/30"
+      className="max-h-[calc(100dvh-2rem)] w-[min(56rem,calc(100vw-2rem))] rounded-2xl border border-line bg-surface p-0 text-ink shadow-[0_16px_48px_rgb(16_24_40/0.2)] backdrop:bg-ink/30"
     >
       <div className="sticky top-0 z-10 flex flex-wrap items-start justify-between gap-3 border-b border-line bg-surface px-6 py-4">
         <div>

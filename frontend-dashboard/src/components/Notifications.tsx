@@ -116,7 +116,9 @@ export function NotificationBell({
         <div
           role="dialog"
           aria-label="Notificaciones"
-          className="absolute right-0 top-11 z-50 w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-line bg-surface shadow-[0_12px_32px_rgb(16_24_40/0.14)]"
+          // Móvil: a todo el ancho bajo la barra (anclado a la campana se salía por la izquierda: la campana no
+          // está en el borde). Desde sm: desplegable bajo la campana.
+          className="fixed inset-x-4 top-[4.25rem] z-50 overflow-hidden rounded-xl border border-line bg-surface sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-96 shadow-[0_12px_32px_rgb(16_24_40/0.14)]"
         >
           <div className="flex items-center justify-between border-b border-line px-4 py-3">
             <p className="text-sm font-semibold text-ink">Notificaciones</p>
@@ -127,7 +129,7 @@ export function NotificationBell({
               <IconShield className="text-ok" /> Sin alertas.
             </p>
           ) : (
-            <ul className="max-h-[min(26rem,70vh)] divide-y divide-line overflow-y-auto overscroll-contain">
+            <ul className="max-h-[min(26rem,60dvh)] divide-y divide-line overflow-y-auto overscroll-contain">
               {alerts.slice(0, MAX_PANEL).map((a) => (
                 <li key={alertKey(a)}>
                   <button
@@ -195,7 +197,8 @@ export function AlertToasts({
 
   if (toasts.length === 0) return null;
   return (
-    <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2">
+    // Móvil: anclado a ambos lados (left + right). Un ancho con 100vw se retroalimentaba con el ancho de la página.
+    <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col gap-2 sm:left-auto sm:w-[22rem]">
       {toasts.map((a) => (
         <div
           key={alertKey(a)}

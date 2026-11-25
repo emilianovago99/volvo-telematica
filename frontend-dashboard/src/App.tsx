@@ -208,7 +208,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
         : [nombreEmpresa, nUnidades].filter(Boolean).join(" · ");
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-dvh">
       {/* Sin cambiar el hash: el hash guarda la empresa abierta del técnico. */}
       <a
         href="#contenido"
@@ -456,7 +456,7 @@ function Gate({ status, motivo }: { status: SessionStatus; motivo: SignedOutReas
 
   if (status === "loading" || redirigir) {
     return (
-      <main className="grid min-h-screen place-items-center px-4">
+      <main className="grid min-h-dvh place-items-center px-4">
         <p className="flex items-center gap-3 text-sm text-muted" role="status">
           <Brand />
           <span className="sr-only">{redirigir ? "Abriendo el inicio de sesión…" : "Comprobando sesión…"}</span>
@@ -474,7 +474,7 @@ function Gate({ status, motivo }: { status: SessionStatus; motivo: SignedOutReas
         : undefined);
 
   return (
-    <main className="grid min-h-screen place-items-center px-4">
+    <main className="grid min-h-dvh place-items-center px-4">
       <div className="w-full max-w-sm rounded-2xl border border-line bg-surface p-8 shadow-[0_8px_24px_rgb(16_24_40/0.06)]">
         <Brand />
 
@@ -503,7 +503,7 @@ function Gate({ status, motivo }: { status: SessionStatus; motivo: SignedOutReas
             )}
             <a
               href={LOGIN_URL}
-              className="mt-6 inline-flex h-11 w-full items-center justify-center rounded-lg bg-accent text-sm font-medium text-white transition-colors duration-200 hover:bg-[#095866]"
+              className="mt-6 inline-flex h-11 w-full items-center justify-center rounded-lg bg-accent text-sm font-medium text-white transition-colors duration-200 hover:bg-accent-hover"
             >
               {error ? "Intentar de nuevo" : "Iniciar sesión"}
             </a>

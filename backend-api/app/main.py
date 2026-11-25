@@ -64,7 +64,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(
-    title="Volvo Telemática — Backend",
+    title="Linked Buses — Backend",
     version="0.1.0",
     lifespan=lifespan,
     docs_url=None,

@@ -2,7 +2,7 @@
 // El contenido lo arma el backend (app/notifications/policy.py): título, texto fijo sin valores de
 // sensores, `tag` para agrupar la misma alerta y la ruta interna a abrir.
 
-const TITULO_POR_DEFECTO = "Telemática de carrocería";
+const TITULO_POR_DEFECTO = "Linked Buses";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));

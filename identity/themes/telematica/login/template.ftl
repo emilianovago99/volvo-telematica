@@ -38,8 +38,10 @@
             <meta name="${meta?split('==')[0]}" content="${meta?split('==')[1]}"/>
         </#list>
     </#if>
-    <title>${msg("loginTitle",(realm.displayName!''))}</title>
-    <link rel="icon" href="${url.resourcesPath}/img/favicon.ico" />
+    <title>${msg("loginTitle")}</title>
+    <link rel="icon" href="${url.resourcesPath}/img/isotipo.svg" type="image/svg+xml" />
+    <link rel="icon" href="${url.resourcesPath}/img/favicon.ico" sizes="48x48" />
+    <meta name="theme-color" content="#1d4ed8" />
     <#if properties.stylesCommon?has_content>
         <#list properties.stylesCommon?split(' ') as style>
             <link href="${url.resourcesCommonPath}/${style}" rel="stylesheet" />
@@ -133,7 +135,8 @@
   <div class="${properties.kcLoginContainer!}">
     <header id="kc-header" class="pf-v5-c-login__header">
       <div id="kc-header-wrapper"
-              class="pf-v5-c-brand">${kcSanitize(msg("loginTitleHtml",(realm.displayNameHtml!'')))?no_esc}</div>
+              class="pf-v5-c-brand"><#-- Marca fija del producto (no depende del nombre del realm del servidor) -->
+        <span class="tc-marca"><span class="tc-marca__enlace">Linked</span> Buses</span></div>
     </header>
     <main class="${properties.kcLoginMain!}">
       <div class="${properties.kcLoginMainHeader!}">

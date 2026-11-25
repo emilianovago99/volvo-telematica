@@ -84,17 +84,22 @@ export function TwinCard({
     <section
       ref={sectionRef}
       aria-label="Gemelo digital"
-      className={`overflow-hidden border-line bg-linear-to-b from-[#eef2f4] to-[#dfe5e9] ${
+      className={`overflow-hidden border-line bg-linear-to-b from-[#eef3fb] to-[#dce6f4] ${
         expanded ? "fixed inset-0 z-50 h-dvh w-screen" : "relative rounded-xl border"
       }`}
     >
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-wrap items-start justify-between gap-3 p-4">
+      {/* Móvil: encabezado y controles ARRIBA del lienzo (en escritorio y pantalla completa flotan encima). */}
+      <header
+        className={`pointer-events-none z-30 flex flex-wrap items-start justify-between gap-3 p-4 ${
+          expanded ? "absolute inset-x-0 top-0" : "relative pb-0 sm:absolute sm:inset-x-0 sm:top-0 sm:pb-4"
+        }`}
+      >
         <div>
           <h2 className="text-[15px] font-semibold text-ink">
             Gemelo digital{expanded && busId ? ` · ${busId}` : ""}
           </h2>
           <p className="text-xs font-medium text-ink/80">{describirModelo(modelo)}</p>
-          <p className="text-xs text-muted">
+          <p className={`text-xs text-muted ${expanded ? "" : "hidden sm:block"}`}>
             {view === "instalacion"
               ? expanded
                 ? "Arduino UNO Q, sensores en su punto de montaje y cableado. Pasa el cursor por un sensor para ver su ficha"
@@ -157,13 +162,17 @@ export function TwinCard({
         librea={librea}
         wheelZoom={expanded}
         apiRef={api}
-        className={expanded ? "h-full w-full" : "h-[380px] w-full sm:h-[460px]"}
+        className={expanded ? "h-full w-full" : "h-[300px] w-full sm:h-[460px]"}
         lectura={lectura}
         stale={stale}
       />
 
       {/* Zoom y restablecer: siempre disponibles con botones (teclado y táctil). */}
-      <div className="absolute bottom-3 right-3 z-30 flex flex-col gap-1 rounded-lg bg-surface/90 p-1 shadow-sm">
+      <div
+        className={`absolute right-3 z-30 flex gap-1 rounded-lg bg-surface/90 p-1 shadow-sm ${
+          expanded ? "bottom-3 flex-col" : "bottom-12 flex-row sm:bottom-3 sm:flex-col"
+        }`}
+      >
         <ToolButton label="Acercar" onClick={() => api.current?.zoom(0.8)} flat>
           <IconPlus />
         </ToolButton>
@@ -175,7 +184,12 @@ export function TwinCard({
         </ToolButton>
       </div>
 
-      <ul className="pointer-events-none absolute bottom-3 left-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" aria-hidden>
+      <ul
+        className={`pointer-events-none flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted ${
+          expanded ? "absolute bottom-3 left-4" : "relative px-4 pb-3 pt-1 sm:absolute sm:bottom-3 sm:left-4 sm:p-0"
+        }`}
+        aria-hidden
+      >
         <Legend color="bg-ok" label="Normal" />
         <Legend color="bg-[#c2560f]" label="Atención" />
         <Legend color="bg-[#aab1ba]" label="Sin datos / no instalado" />

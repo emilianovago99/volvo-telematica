@@ -11,7 +11,7 @@ import { IconShield } from "../icons";
 // Literales (espejo de index.css): los atributos SVG de Recharts no siempre resuelven var().
 const C = { line: "#e3e6ea", subtle: "#5f6774", surface: "#ffffff" };
 /** Severidad = estado: usa los colores de estado reservados, siempre con ícono y etiqueta. */
-export const SEV_COLOR: Record<Severidad, string> = { critica: "#b42318", advertencia: "#8a5700", info: "#0b6b7d" };
+export const SEV_COLOR: Record<Severidad, string> = { critica: "#b42318", advertencia: "#8a5700", info: "#1d4ed8" };
 const AXIS = { fontSize: 12, fill: C.subtle };
 const TOOLTIP = { border: `1px solid ${C.line}`, borderRadius: 6, fontSize: 12, boxShadow: "0 2px 8px rgb(0 0 0 / 0.06)" };
 
@@ -393,7 +393,7 @@ export function MatrizSensores({
                       const e = empresaDe?.(u.id);
                       return e && <EmpresaTag empresa={e} size="sm" />;
                     })()}
-                    <button onClick={() => onOpen(u.id)} className="tabular rounded px-1 text-accent hover:underline">
+                    <button onClick={() => onOpen(u.id)} className="tabular whitespace-nowrap rounded px-1 text-accent hover:underline">
                       {u.id}
                     </button>
                   </span>

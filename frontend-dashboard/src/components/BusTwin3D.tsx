@@ -122,7 +122,7 @@ const C = {
   floor: "#4a5058",
   seat: "#35505c",
   wcWall: "#e7ebee",
-  level: "#0b6b7d", // = --color-accent (indicador de nivel)
+  level: "#1d4ed8", // = --color-accent (indicador de nivel)
   ok: "#1a6b40", // = --color-ok
   warn: "#c2560f", // naranja: se distingue del dorado y del azul de las libreas; ≥ 3:1 sobre el fondo
   idle: "#aab1ba",
@@ -1189,9 +1189,11 @@ function Instalacion({
 
 // ---------------------------------------------------------------- Etiquetas y cámara
 function Tag({ position, estado, children }: { position: V3; estado: Estado | undefined; children: ReactNode }) {
+  // En pantallas angostas las etiquetas se enciman y repiten lo que ya dicen las tarjetas de sensores debajo
+  // del gemelo: se ocultan (el modelo sigue mostrando el estado con sus colores).
   return (
     <Html position={position} center zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
-      <div className="flex items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-surface/95 px-2.5 py-1 text-xs font-medium text-ink shadow-sm">
+      <div className="flex items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-surface/95 px-2.5 py-1 text-xs font-medium text-ink shadow-sm max-sm:hidden">
         <span className="size-2 rounded-full" style={{ background: stateColor(estado) }} />
         {children}
         {estado === "atencion" && <span className="text-warn">· Atención</span>}
@@ -1213,16 +1215,21 @@ function CameraRig({
   distancia?: number;
 }) {
   const g = useGeo();
+  // Los encuadres están pensados para un lienzo ancho (≈ 1.7:1, escritorio). En uno más angosto (teléfono) el
+  // autobús se cortaba: se aleja la cámara en proporción. Redondeado para no reencuadrar con cada píxel.
+  const aspecto = useThree((s) => s.size.width / Math.max(1, s.size.height));
+  const porAspecto = Math.round(Math.min(1.9, Math.max(1, 1.7 / aspecto)) * 20) / 20;
+  const factor = distancia * porAspecto;
   // `distancia` > 1 aleja la cámara desde el punto observado (p. ej. vistas previas más angostas).
   const presets = useMemo(() => {
     const base = camaras(g);
-    if (distancia === 1) return base;
-    const lejos = (c: { pos: Vector3; look: Vector3 }) => ({
-      look: c.look,
-      pos: c.pos.clone().sub(c.look).multiplyScalar(distancia).add(c.look),
-    });
+    if (factor === 1) return base;
+    const lejos = (c: { pos: Vector3; look: Vector3 }) => {
+      const offset = c.pos.clone().sub(c.look);
+      return { look: c.look, pos: offset.setLength(Math.min(MAX_DIST, offset.length() * factor)).add(c.look) };
+    };
     return { exterior: lejos(base.exterior), interior: lejos(base.interior), instalacion: lejos(base.instalacion) };
-  }, [g, distancia]);
+  }, [g, factor]);
   const camera = useThree((s) => s.camera);
   const controls = useThree((s) => s.controls) as unknown as { target: Vector3; update: () => void } | null;
   const goal = useRef<{ pos: Vector3; look: Vector3 } | null>(null);

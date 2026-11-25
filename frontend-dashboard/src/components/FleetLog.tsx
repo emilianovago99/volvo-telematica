@@ -33,8 +33,42 @@ export function FleetLog({
           Sin alertas con estos filtros.
         </p>
       ) : (
+        <>
+        {/* Móvil: tarjetas (una tabla de 5 columnas no cabe en 390 px). El código técnico queda en escritorio. */}
+        <ul
+          className="-mx-1 max-h-[32rem] divide-y divide-line overflow-y-auto overscroll-contain px-1 sm:hidden"
+          aria-label={`Bitácora: ${rows.length} alertas`}
+        >
+          {rows.map((a) => {
+            const e = empresaDe(a.bus_id);
+            return (
+              <li key={`m-${a.bus_id}-${a.seq}-${a.tipo}`} className="flex items-start gap-3 py-3">
+                <span className="mt-0.5">
+                  <SeverityIcon severidad={a.severidad} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-ink">{a.mensaje}</p>
+                  {a.valor != null && <p className="tabular text-xs text-muted">Valor {a.valor}</p>}
+                  <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                    {e && <EmpresaTag empresa={e} size="sm" />}
+                    <button
+                      onClick={() => onOpen(a.bus_id)}
+                      className="tabular -mx-1 min-h-8 rounded px-1 text-sm text-accent hover:underline"
+                      aria-label={`Ver unidad ${a.bus_id}`}
+                    >
+                      {a.bus_id}
+                    </button>
+                    <time className="tabular" dateTime={a.creada_en} title={formatHora(a.creada_en)}>
+                      {formatRelativo(a.creada_en, now)}
+                    </time>
+                  </p>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
         <div
-          className="-mx-1 max-h-[32rem] overflow-auto overscroll-contain px-1"
+          className="-mx-1 hidden max-h-[32rem] overflow-auto overscroll-contain px-1 sm:block"
           tabIndex={0}
           role="region"
           aria-label={`Bitácora: ${rows.length} alertas`}
@@ -98,6 +132,7 @@ export function FleetLog({
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   );

@@ -1,8 +1,8 @@
 {
   "realm": "volvo-demo",
   "enabled": true,
-  "displayName": "Telemática de carrocería",
-  "displayNameHtml": "Telemática de carrocería",
+  "displayName": "Linked Buses",
+  "displayNameHtml": "Linked Buses",
   "loginTheme": "telematica",
   "internationalizationEnabled": true,
   "supportedLocales": ["es"],

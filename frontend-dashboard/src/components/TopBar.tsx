@@ -3,8 +3,9 @@ import { ROLE_NAMES, type User } from "../hooks/useSession";
 import { formatRelativo } from "../lib/format";
 import type { EmpresaVista } from "../lib/empresas";
 import type { AlertEvent } from "../types/telemetry";
-import { IconBus, IconShield } from "./icons";
+import { IconShield } from "./icons";
 import { useEffect, useRef, useState } from "react";
+import { LogoIcono } from "./Logo";
 import { NotificationBell } from "./Notifications";
 import { PushAjustes } from "./PushAjustes";
 import { usePushNotificaciones } from "../hooks/usePushNotificaciones";
@@ -15,15 +16,13 @@ const CONN: Record<ConnectionState, { label: string; cls: string; dot: string }>
   desconectado: { label: "Sin conexión", cls: "bg-bad-soft text-bad", dot: "bg-bad" },
 };
 
-/** Marca propia del producto: isotipo + nombre. */
+/** Marca del producto: ícono (logo C, ruta circular) + "Linked Buses". */
 export function Brand() {
   return (
     <span className="flex items-center gap-2.5">
-      <span aria-hidden className="grid size-8 place-items-center rounded-lg bg-accent text-white">
-        <IconBus width={18} height={18} />
-      </span>
-      <span className="text-[15px] font-semibold leading-tight text-ink">
-        Telemática <span className="hidden font-normal text-muted sm:inline">de carrocería</span>
+      <LogoIcono width={32} height={32} className="shrink-0" />
+      <span className="text-[17px] font-bold leading-tight tracking-tight">
+        <span className="text-accent">Linked</span> <span className="text-ink">Buses</span>
       </span>
     </span>
   );
@@ -71,12 +70,14 @@ export function TopBar({
 
         <div className="ml-auto flex items-center gap-2 sm:gap-4">
           <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${conn.cls}`}
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium max-sm:p-2 ${conn.cls}`}
             role="status"
             aria-live="polite"
+            title={conn.label}
           >
             <span className={`size-1.5 rounded-full ${conn.dot}`} aria-hidden />
-            {conn.label}
+            {/* Móvil: solo el punto de color (el texto sigue para lectores de pantalla y en el title). */}
+            <span className="max-sm:sr-only">{conn.label}</span>
             {lastUpdate && <span className="hidden font-normal opacity-80 md:inline">· {formatRelativo(lastUpdate, now)}</span>}
           </span>
 
@@ -162,7 +163,7 @@ function UserMenu({ user, onPermisos }: { user: User; onPermisos?: () => void })
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-12 z-50 w-72 overflow-hidden rounded-xl border border-line bg-surface py-1.5 shadow-[0_12px_32px_rgb(16_24_40/0.14)]"
+          className="fixed inset-x-4 top-[4.25rem] z-50 overflow-hidden rounded-xl border border-line bg-surface py-1.5 shadow-[0_12px_32px_rgb(16_24_40/0.14)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-72"
         >
           <p className="px-4 pb-2 pt-1.5 text-xs font-medium text-muted">Administración</p>
           <button

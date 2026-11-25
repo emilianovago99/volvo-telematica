@@ -1,4 +1,4 @@
-# Design system — Dashboard de telemática
+# Design system — Linked Buses
 
 Fuente de verdad visual del `frontend-dashboard`. Los tokens viven en
 [`frontend-dashboard/src/index.css`](../frontend-dashboard/src/index.css) (`@theme` de Tailwind v4);
@@ -10,28 +10,46 @@ este documento explica **por qué** son así.
 |---|---|
 | **Estilo** | Minimalism & Swiss: limpio, funcional, alto contraste, sin decoración; tarjetas redondeadas (`rounded-xl`). |
 | **Modo** | Claro. |
-| **Identidad** | Propia: isotipo de autobús sobre acento petróleo + "Telemática de carrocería". Sin logotipos, nombres ni layouts de productos de terceros. El escudo de los Gatos Negros aparece **solo en el autobús 3D**. |
+| **Identidad** | **Linked Buses**. Logo "C · Ruta circular": una lista enlazada circular (anillo con flecha y nodos) que también es una ruta de autobús, con un autobús de frente al centro. Nombre en dos tonos: **Linked** en azul rey, **Buses** en marino. Sin logotipos, nombres ni layouts de productos de terceros. El escudo de los Gatos Negros aparece **solo en el autobús 3D**. |
 | **Layout** | Selector de unidades en tarjetas → gemelo 3D como protagonista + indicadores → alertas y tendencias → ciberseguridad. |
 | **Densidad** | Media: tarjetas con `p-4`/`p-5`, separación `gap-6`. |
 | **Movimiento** | Mínimo: transiciones de 200 ms en hover; giro lento del 3D con botón de pausa; transición de cámara entre vistas. Todo se desactiva con *reducir movimiento*. |
 
+## Logo e íconos
+
+- Componente: `frontend-dashboard/src/components/Logo.tsx` — `LogoIcono` (cuadro azul rey: barra superior,
+  tamaños chicos) y `LogoMarca` (anillo con nodos; variante `oscuro`).
+- Archivos en `frontend-dashboard/public/`, todos del mismo SVG: `favicon.svg`, `favicon.ico` (16/32/48),
+  `apple-touch-icon.png` (180, sin esquinas: iOS las recorta), `icon-192.png`, `icon-512.png`,
+  `icon-maskable-512.png` (logo dentro de la zona segura del 80 %), `notificacion-icono.png` y
+  `notificacion-insignia.png` (silueta blanca para la barra de Android). `manifest.webmanifest` hace instalable el
+  dashboard (en iPhone es requisito para las notificaciones push).
+- Login de Keycloak: `identity/themes/telematica/login/resources/img/isotipo.svg` y `favicon.ico`; el nombre va fijo
+  en la plantilla (no depende del nombre del realm del servidor).
+- No usar el logo por debajo de 16 px ni cambiar sus colores; sobre fondo oscuro, `LogoMarca oscuro`.
+
 ## Color
 
 Todo color de texto cumple **WCAG AA (≥ 4.5:1)** sobre los tres fondos; la tabla muestra el peor caso (`chrome`).
+Base: perfil "Analytics Dashboard" de la skill ui-ux-pro-max (azul de datos, fondo claro), con los colores del logo.
 
 | Token | Hex | Uso | Contraste mín. |
 |---|---|---|---|
-| `canvas` | `#f4f5f7` | Fondo de página | — |
+| `canvas` | `#f4f7fc` | Fondo de página | — |
 | `surface` | `#ffffff` | Tarjetas, barra superior | — |
-| `chrome` | `#e9eaec` | Fondos de controles | — |
-| `line` | `#e3e6ea` | Bordes y divisores (decorativo) | — |
-| `ink` | `#1b1d21` | Texto principal | 14.0:1 |
-| `muted` | `#4b5361` | Texto secundario, etiquetas | 6.4:1 |
-| `subtle` | `#5f6774` | Texto terciario, ejes, íconos | 4.7:1 |
-| `accent` | `#0b6b7d` | Único acento (petróleo, tono 189°, distinto del verde de estado): acciones, foco, serie de datos | 5.1:1 |
-| `ok` | `#1a6b40` | Estado normal | 5.4:1 |
-| `warn` | `#8a5700` | Atención / fuera de rango | 5.1:1 |
-| `bad` | `#b42318` | Crítico / bloqueado | 5.5:1 |
+| `chrome` | `#e8eef7` | Fondos de controles | — |
+| `line` | `#dce4f0` | Bordes y divisores (decorativo) | — |
+| `ink` | `#0b1b3f` | Texto principal (marino) | 14.5:1 |
+| `muted` | `#3e4c66` | Texto secundario, etiquetas | 7.4:1 |
+| `subtle` | `#56637b` | Texto terciario, ejes, íconos | 5.2:1 |
+| `accent` | `#1d4ed8` | Azul rey de marca: acciones, foco, enlaces, serie de datos. Blanco encima: 6.7:1 | 5.8:1 |
+| `accent-hover` | `#1e40af` | Hover/activo del acento | 7.5:1 |
+| `sky` | `#0ea5e9` | Azul cielo del logo (el "enlace"). **Solo figuras y decoración**: 2.8:1, no apto para texto | — |
+| `sky-ink` | `#0369a1` | Texto o datos en tono cielo | 5.1:1 |
+| `navy` | `#0b1b3f` | Fondos oscuros de marca (login, fondo oscuro del logo) | — |
+| `ok` | `#137333` | Estado normal | 5.1:1 |
+| `warn` | `#8a5700` | Atención / fuera de rango | 5.3:1 |
+| `bad` | `#b42318` | Crítico / bloqueado | 5.6:1 |
 
 Cada estado tiene una variante `*-soft` para fondos de chip; el texto del estado sobre su fondo suave también
 supera 5:1.
@@ -120,6 +138,31 @@ vive en el frontend (TODO en `lib/flota.ts`).
   del sistema durante la sesión).
 - **Responsive**: diseñado para 375, 768, 1024 y 1440 px de ancho; las tablas hacen scroll horizontal
   dentro de su contenedor, nunca la página.
+
+## Responsive (móvil)
+
+El dashboard se usa en el teléfono. Se revisa a **360 px** (Android chico), **390 px** (iPhone/Pixel), **768 px**
+(tableta) y escritorio. Reglas globales en `src/index.css` (sección "Móvil"):
+
+- **Nada se sale a lo ancho.** Todo contenedor con desplazamiento (`overflow-auto`, `overflow-x-auto`) es
+  `position: relative`: si no, un `.sr-only` dentro de una tabla escapa del recorte y estira la página (en
+  móvil llegaba a ~820 px). Además `overflow-x: clip` en `html`/`body` como red de seguridad.
+- **Área táctil ≥ 44 × 44 px** en pantallas táctiles (`pointer: coarse`) para botones, pestañas e interruptores,
+  con un `::after` transparente: el tamaño visible no cambia. Los campos (`input`, `select`) crecen de verdad a
+  44 px y usan **16 px** de letra (con menos, Safari en iPhone hace zoom al enfocarlos).
+- **Tablas:** se pueden desplazar de lado y muestran una sombra en el borde cuando hay más contenido. La
+  bitácora de alertas se muestra como **tarjetas** en móvil (`sm:hidden` / `hidden sm:block`).
+- **`dvh` en lugar de `100vh`** (la barra del navegador móvil aparece y desaparece).
+- **Gemelo digital en móvil:** encabezado y controles arriba del lienzo y leyenda abajo (no encima del modelo);
+  la cámara se aleja según la proporción del lienzo para que quepa el autobús completo; las etiquetas 3D de
+  sensores se ocultan (repiten las tarjetas de sensores de abajo). En escritorio y pantalla completa, igual
+  que antes.
+- **Barra superior:** en móvil el estado de conexión es solo el punto de color (el texto queda para lectores
+  de pantalla y en el `title`).
+- Avisos emergentes anclados con `inset-x-4` en móvil: nunca usar `100vw` en elementos `fixed`.
+
+Al crear UI nueva: empezar por móvil (clases sin prefijo) y agregar `sm:`/`lg:` hacia arriba; tablas de más de
+3 columnas dentro de `overflow-x-auto`; no esconder información esencial, solo la repetida.
 
 ## Checklist antes de entregar UI nueva
 

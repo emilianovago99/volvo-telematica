@@ -5,7 +5,7 @@ import { SENSORS, tieneSensor, type SensorKey } from "../lib/sensors";
 import type { TelemetryEvent } from "../types/telemetry";
 
 // Valores literales (espejo de index.css): los atributos SVG de Recharts no siempre resuelven var().
-const C = { line: "#e3e6ea", subtle: "#5f6774", accent: "#0b6b7d", warn: "#8a5700" };
+const C = { line: "#dce4f0", subtle: "#56637b", accent: "#1d4ed8", warn: "#8a5700" }; // = tokens de index.css
 const AXIS = { fontSize: 12, fill: C.subtle };
 
 export function TrendChart({ history }: { history: TelemetryEvent[] }) {

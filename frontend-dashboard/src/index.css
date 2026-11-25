@@ -9,27 +9,38 @@
   /* Fuente del sistema: el CSP de nginx (default-src 'self') bloquea fuentes externas. */
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 
-  /* Superficies */
-  --color-canvas: #f4f5f7;   /* fondo de página */
-  --color-chrome: #e9eaec;   /* fondos de controles */
+  /* Identidad Linked Buses (logo C · ruta circular): azul rey + azul cielo sobre marino.
+     Contrastes medidos (WCAG) contra surface / canvas / chrome. */
+
+  /* Superficies — blancos con un toque de azul */
+  --color-canvas: #f4f7fc;   /* fondo de página */
+  --color-chrome: #e8eef7;   /* fondos de controles */
   --color-surface: #ffffff;  /* tarjetas */
-  --color-line: #e3e6ea;     /* bordes y divisores (decorativo) */
+  --color-line: #dce4f0;     /* bordes y divisores (decorativo) */
 
-  /* Texto — contraste mínimo sobre chrome (el fondo más oscuro) */
-  --color-ink: #1b1d21;      /* principal          14.0:1 */
-  --color-muted: #4b5361;    /* secundario          6.4:1 */
-  --color-subtle: #5f6774;   /* terciario / ejes    4.7:1 */
+  /* Texto — marino; contraste mínimo sobre chrome (el fondo más oscuro) */
+  --color-ink: #0b1b3f;      /* principal          14.5:1 */
+  --color-muted: #3e4c66;    /* secundario          7.4:1 */
+  --color-subtle: #56637b;   /* terciario / ejes    5.2:1 */
 
-  /* Acento único: petróleo (acciones, foco, datos). Tono 189°, distinto del verde de estado. */
-  --color-accent: #0b6b7d;   /*                     5.1:1 */
-  --color-accent-soft: #e3f1f4;
+  /* Acento de marca: azul rey (acciones, foco, datos, enlaces). Blanco encima: 6.7:1 */
+  --color-accent: #1d4ed8;   /*                     5.8:1 */
+  --color-accent-hover: #1e40af;
+  --color-accent-soft: #e3ecff;
+
+  /* Azul cielo: el "enlace" del logo. Solo figuras y decoración (2.8:1 sobre blanco: NO para texto).
+     Para texto o datos en tono cielo, sky-ink. */
+  --color-sky: #0ea5e9;
+  --color-sky-soft: #e0f2fe;
+  --color-sky-ink: #0369a1;  /*                     5.1:1 */
+  --color-navy: #0b1b3f;     /* fondos oscuros de marca */
 
   /* Estados — siempre acompañados de ícono o texto, nunca solo color */
-  --color-ok: #1a6b40;       /*                     5.4:1 */
-  --color-ok-soft: #e7f4ec;
-  --color-warn: #8a5700;     /*                     5.1:1 */
+  --color-ok: #137333;       /*                     5.1:1 */
+  --color-ok-soft: #e6f4ea;
+  --color-warn: #8a5700;     /*                     5.3:1 */
   --color-warn-soft: #fbf1df;
-  --color-bad: #b42318;      /*                     5.5:1 */
+  --color-bad: #b42318;      /*                     5.6:1 */
   --color-bad-soft: #fbeae8;
 }
 
@@ -59,6 +70,58 @@ body {
 /* Tailwind v4 deja cursor: default en botones. */
 :where(button, summary, select, [role="button"]):not(:disabled) {
   cursor: pointer;
+}
+
+/* ---------------------------------------------------------------- Móvil (docs/design-system.md § Responsive)
+ * En @layer base: cualquier utilidad de Tailwind (absolute, static, …) sigue mandando. */
+@layer base {
+  /* Red de seguridad: nada ensancha la página. `clip` (no `hidden`) no rompe position: sticky. */
+  html,
+  body {
+    overflow-x: clip;
+  }
+
+  /* Un .sr-only (position: absolute) dentro de un contenedor con desplazamiento ESCAPA de su recorte si el
+     contenedor no está posicionado: en móvil las tablas estiraban la página a ~820 px. */
+  :where(.overflow-auto, .overflow-x-auto, .overflow-y-auto, .overflow-scroll) {
+    position: relative;
+  }
+}
+
+/* Tablas que se desplazan de lado: sombra en el borde solo cuando hay más contenido hacia ese lado
+   ("scroll shadows", CSS puro). En móvil avisa que la tabla continúa; en escritorio casi nunca aparece. */
+:where(.overflow-auto, .overflow-x-auto):has(> table) {
+  background:
+    linear-gradient(to right, var(--color-surface) 30%, rgb(255 255 255 / 0)) left / 2rem 100% no-repeat local,
+    linear-gradient(to left, var(--color-surface) 30%, rgb(255 255 255 / 0)) right / 2rem 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(16 24 40 / 0.14), rgb(16 24 40 / 0)) left / 0.75rem 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(16 24 40 / 0.14), rgb(16 24 40 / 0)) right / 0.75rem 100% no-repeat scroll;
+}
+
+/* Pantallas táctiles: área de toque de al menos 44 × 44 px en todo control, sin cambiar su tamaño visible
+   (un ::after transparente que sobresale lo necesario). Skill ui-ux-pro-max: touch-target-size. */
+@media (pointer: coarse) {
+  @layer base {
+    :where(button, [role="button"], [role="switch"], [role="tab"], summary):not(.sr-only) {
+      position: relative;
+    }
+  }
+
+  /* Campos: no admiten ::after, así que crecen de verdad. Letra de 16 px: con menos, Safari en iPhone hace
+     zoom automático al enfocarlos y descuadra la pantalla (skill: readable-font-size). */
+  :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea) {
+    min-height: 44px;
+    font-size: max(16px, 1em);
+  }
+
+  :where(button, [role="button"], [role="switch"], [role="tab"], summary):not(.sr-only)::after {
+    content: "";
+    position: absolute;
+    top: min(0px, calc((100% - 44px) / 2));
+    bottom: min(0px, calc((100% - 44px) / 2));
+    left: min(0px, calc((100% - 44px) / 2));
+    right: min(0px, calc((100% - 44px) / 2));
+  }
 }
 
 /* Respetar "reducir movimiento" del sistema operativo. */

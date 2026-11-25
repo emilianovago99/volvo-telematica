@@ -4,7 +4,7 @@ import { formatDuracion } from "../../lib/format";
 import { SENSORS, sensorMeta, type SensorKey, type SensorMeta } from "../../lib/sensors";
 import { PeriodoToggle } from "./FleetWidgets";
 
-const C = { line: "#e3e6ea", subtle: "#5f6774", accent: "#0b6b7d", warn: "#8a5700" };
+const C = { line: "#dce4f0", subtle: "#56637b", accent: "#1d4ed8", warn: "#8a5700" }; // = tokens de index.css
 const AXIS = { fontSize: 12, fill: C.subtle };
 const TOOLTIP = { border: `1px solid ${C.line}`, borderRadius: 6, fontSize: 12, boxShadow: "0 2px 8px rgb(0 0 0 / 0.06)" };
 
@@ -178,7 +178,7 @@ export function Conectividad({ resumen, cargando }: { resumen: Resumen | null; c
             />
           ))}
         </div>
-        <div className="mt-1 flex justify-between text-[11px] text-subtle">
+        <div className="mt-1 flex justify-between text-xs text-subtle">
           <span>{fecha.format(Date.parse(resumen.desde))}</span>
           <span>ahora</span>
         </div>

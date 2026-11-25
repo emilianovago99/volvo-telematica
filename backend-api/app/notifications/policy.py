@@ -110,7 +110,7 @@ def correo(alert: AlertEvent, origen: str, zona: str) -> dict[str, object]:
             f"{etiqueta}\n"
             f"Detectada: {hora}\n\n"
             f"Revisa el detalle en el dashboard: {origen}/\n\n"
-            "— Telemática de carrocería. Aviso automático; no respondas a este correo."
+            "— Linked Buses. Aviso automático; no respondas a este correo."
         ),
     }
 

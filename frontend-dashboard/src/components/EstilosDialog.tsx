@@ -207,7 +207,7 @@ export function EstilosDialog({
     >
       <div className="flex h-full flex-col lg:grid lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
         {/* Vista previa 3D */}
-        <div className="relative h-56 shrink-0 bg-linear-to-b from-[#eef2f4] to-[#dfe5e9] sm:h-72 lg:h-full">
+        <div className="relative h-56 shrink-0 bg-linear-to-b from-[#eef3fb] to-[#dce6f4] sm:h-72 lg:h-full">
           <div className="pointer-events-none absolute inset-x-0 top-0 z-10 p-4">
             <p className="text-xs font-medium text-muted">Vista previa</p>
             <p className="text-sm font-semibold text-ink">{tituloPreview}</p>
@@ -698,7 +698,7 @@ export function EstilosDialog({
 /** Colores sugeridos: los de las tres libreas y una gama para combinar. */
 const SUGERIDOS = [
   "#c9b27c", "#b59c66", "#d3bd88", "#15171a", "#dfe3e8", "#1e3a78", "#c8102e", "#3f74d6",
-  "#8db0ec", "#f1f3f5", "#3b424c", "#0b6b7d", "#ffffff", "#9aa1ab", "#2a2f36", "#000000",
+  "#8db0ec", "#f1f3f5", "#3b424c", "#1d4ed8", "#ffffff", "#9aa1ab", "#2a2f36", "#000000",
   "#e63946", "#f4a261", "#e9c46a", "#2a9d8f", "#22c55e", "#0ea5e9", "#6250d6", "#e87ba4",
 ];
 

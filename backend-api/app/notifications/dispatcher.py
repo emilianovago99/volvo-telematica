@@ -120,13 +120,13 @@ class Despachador:
         if not self.correos:
             raise NotifierNoDisponible
         ok = await self.enviar_correo({
-            "asunto": "Prueba · avisos por correo de Telemática de carrocería",
+            "asunto": "Prueba · avisos por correo de Linked Buses",
             "texto": (
                 "Este es un correo de prueba.\n\n"
                 "Así te avisaremos cuando una unidad tenga una alerta crítica "
                 "(por ejemplo, salida de emergencia abierta o extintor sin presión).\n\n"
                 f"Dashboard: {self.auth.settings.public_origin}/\n\n"
-                "— Telemática de carrocería. Aviso automático; no respondas a este correo."
+                "— Linked Buses. Aviso automático; no respondas a este correo."
             ),
         }, lanzar=True)
         return len(self.correos) if ok else 0
