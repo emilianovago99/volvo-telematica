@@ -3,6 +3,7 @@ import { EmpresaEditor, EmpresaTag } from "./components/EmpresaSwitcher";
 import { EstilosDialog } from "./components/EstilosDialog";
 import { PermisosDialog } from "./components/PermisosDialog";
 import { AuditLog } from "./components/AuditLog";
+import { ultimoVehiculo } from "./components/dashboard/DatosCan";
 import { horasDe, renderFlota, renderUnidad } from "./components/dashboard/paneles";
 import { WidgetGrid } from "./components/dashboard/WidgetGrid";
 import { AlertToasts } from "./components/Notifications";
@@ -285,6 +286,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
           <TwinCard
             busId={busId}
             sensores={s}
+            vehiculo={ultimoVehiculo(history)?.v}
             estados={estados}
             modelo={modeloDeBus(busId)}
             librea={libreaPara(estilosApi.datos, empresaDe(busId)?.id, busId)}

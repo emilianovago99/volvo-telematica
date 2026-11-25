@@ -15,7 +15,7 @@ import { CanvasTexture, Shape, SRGBColorSpace, Texture, Vector3, type Mesh, type
 import logoUrl from "../assets/gatos-negros.jpg";
 import { LIBREAS, MODELOS, type Librea, type Modelo } from "../lib/flota";
 import { THRESHOLDS, estadoSensor, estadoZona, formatValor, sensorMeta, tieneSensor, type Estado, type SensorKey } from "../lib/sensors";
-import type { Sensores } from "../types/telemetry";
+import type { Sensores, Vehiculo } from "../types/telemetry";
 
 /**
  * Gemelo digital de un autobús foráneo Volvo 9800 (4x2 / 6x2, un piso) o 9800 DD (dos pisos), modelado
@@ -843,7 +843,8 @@ function EmergencyHatch({ abierta }: { abierta: boolean }) {
 // ---------------------------------------------------------------- Instalación: Arduino UNO Q, sensores y cableado
 /**
  * Dónde y con qué hardware se monta cada sensor del catálogo (edge-device/README.md; los marcados como
- * sugeridos aún no están en el prototipo). Todo es no intrusivo: nada se conecta al CAN ni al OBD.
+ * sugeridos aún no están en el prototipo). Nada se conecta al OBD ni a la red CAN interna: los datos del autobús
+ * se leen del FMS Gateway de Volvo en solo escucha (docs/conexion-can.md).
  */
 interface PuntoSensor {
   id: string;
@@ -862,10 +863,10 @@ function puntosSensores(g: Geo): PuntoSensor[] {
   return [
     { id: "ac", keys: ["ac_temp_c"], nombre: "Temperatura del A/C", hw: "DS18B20 (sonda digital)",
       montaje: "Sonda adherida a la rejilla del difusor", p: [0, ceil - 0.3, -0.84] },
-    { id: "wc_nivel", keys: ["wc_nivel_pct"], nombre: "Nivel del sanitario", hw: "JSN-SR04T (ultrasónico)",
-      montaje: "Sobre la tapa del tanque, sin perforar", p: [x0 + 0.4, fl + 1.62, zA + 0.06] },
-    { id: "wc_puerta", keys: ["wc_puerta_abierta"], nombre: "Puerta del sanitario", hw: "Reed switch + imán",
-      montaje: "Adhesivo en el marco y la puerta", p: [x1, fl + 1.05, zA + 0.08] },
+    { id: "wc_nivel", keys: ["wc_nivel_pct"], nombre: "Agua limpia del sanitario", hw: "HC-SR04 (ultrasónico)",
+      montaje: "Sobre la tapa del tanque de agua limpia, sin perforar", p: [x0 + 0.4, fl + 1.62, zA + 0.06] },
+    { id: "wc_puerta", keys: ["wc_puerta_abierta"], nombre: "Puerta del sanitario", hw: "HW-201 (infrarrojo)",
+      montaje: "En el marco, apuntando a la hoja de la puerta", p: [x1, fl + 1.05, zA + 0.08] },
     { id: "wc_agua", keys: ["wc_agua_pct"], nombre: "Agua del lavabo", hw: "XKC-Y25 (capacitivo, sugerido)",
       montaje: "Por fuera del depósito, sin contacto con el agua", p: [x0 + 0.95, fl + 0.55, -1.05] },
     { id: "luz", keys: ["luz_interior_lux"], nombre: "Iluminación interior", hw: "BH1750 (I²C)",
@@ -917,7 +918,11 @@ const colorInst = (e: EstadoInst) =>
   e === "no_instalado" ? "#c3c9d0" : e === "sin_datos_recientes" ? C.idle : stateColor(e);
 
 const PULSO_CABLE_S = 0.9; // sensor → Arduino
+const FIRMA_S = 0.45; // el Debian firma el mensaje (HMAC-SHA256)
 const PULSO_NUBE_S = 0.9; // Arduino → antena → nube
+
+// Colores de la instalación (mismos que el plano de docs/img/instalacion-9800.png).
+const COL = { dato: "#7fe8ff", canH: "#f08a4a", canL: "#3cc2b9", energia: "#e5484d", firma: "#f5c542" };
 
 /**
  * Pulsos de datos: con cada lectura nueva (cambia `seq`), un punto de luz recorre cada cable desde su sensor
@@ -926,6 +931,8 @@ const PULSO_NUBE_S = 0.9; // Arduino → antena → nube
 function Pulsos({ rutas, arduino, antena, seq }: { rutas: V3[][]; arduino: V3; antena: V3; seq?: number }) {
   const inicio = useRef<number | null>(null);
   const puntos = useRef<(Mesh | null)[]>([]);
+  const ondas = useRef<(Mesh | null)[]>([]);
+  const firma = useRef<Mesh>(null);
   const nube = useRef<Mesh>(null);
   const anillo = useRef<Mesh>(null);
   const clock = useThree((s) => s.clock);
@@ -941,13 +948,37 @@ function Pulsos({ rutas, arduino, antena, seq }: { rutas: V3[][]; arduino: V3; a
     const t = t0 == null ? Infinity : clock.getElapsedTime() - t0;
     rutas.forEach((r, i) => {
       const m = puntos.current[i];
-      if (!m) return;
-      m.visible = t < PULSO_CABLE_S;
-      if (m.visible) enRuta(r, t / PULSO_CABLE_S, m.position);
+      if (m) {
+        m.visible = t < PULSO_CABLE_S;
+        if (m.visible) enRuta(r, t / PULSO_CABLE_S, m.position);
+      }
+      // Onda en el sensor al medir.
+      const o = ondas.current[i];
+      if (o) {
+        const k = t / 0.5;
+        o.visible = k < 1;
+        if (o.visible) {
+          o.position.set(...r[0]);
+          o.scale.setScalar(0.4 + k * 1.6);
+          (o.material as MeshBasicMaterial).opacity = 0.7 * (1 - k);
+        }
+      }
     });
+    // Firma HMAC: anillo dorado que gira alrededor del Arduino antes de enviar.
+    const f = firma.current;
+    if (f) {
+      const k = (t - PULSO_CABLE_S) / FIRMA_S;
+      f.visible = k >= 0 && k < 1;
+      if (f.visible) {
+        f.position.set(arduino[0], arduino[1] + 0.08, arduino[2]);
+        f.rotation.set(Math.PI / 2, 0, k * Math.PI * 2);
+        f.scale.setScalar(0.8 + 0.4 * Math.sin(k * Math.PI));
+        (f.material as MeshBasicMaterial).opacity = Math.sin(k * Math.PI);
+      }
+    }
     const n = nube.current;
     const a = anillo.current;
-    const fase = (t - PULSO_CABLE_S) / PULSO_NUBE_S;
+    const fase = (t - PULSO_CABLE_S - FIRMA_S) / PULSO_NUBE_S;
     if (n) {
       n.visible = fase >= 0 && fase < 1;
       if (n.visible) enRuta(subida, fase, n.position);
@@ -970,9 +1001,19 @@ function Pulsos({ rutas, arduino, antena, seq }: { rutas: V3[][]; arduino: V3; a
       {rutas.map((_, i) => (
         <mesh key={i} ref={(m) => (puntos.current[i] = m)} visible={false}>
           <sphereGeometry args={[0.055, 14, 10]} />
-          <meshBasicMaterial color="#7fe8ff" toneMapped={false} />
+          <meshBasicMaterial color={COL.dato} toneMapped={false} />
         </mesh>
       ))}
+      {rutas.map((_, i) => (
+        <mesh key={`o${i}`} ref={(m) => (ondas.current[i] = m)} visible={false}>
+          <sphereGeometry args={[0.12, 16, 12]} />
+          <meshBasicMaterial color={COL.dato} transparent depthWrite={false} toneMapped={false} />
+        </mesh>
+      ))}
+      <mesh ref={firma} visible={false}>
+        <torusGeometry args={[0.32, 0.016, 8, 48, Math.PI * 1.6]} />
+        <meshBasicMaterial color={COL.firma} transparent toneMapped={false} />
+      </mesh>
       <mesh ref={nube} visible={false}>
         <sphereGeometry args={[0.08, 16, 12]} />
         <meshBasicMaterial color="#7fe8ff" toneMapped={false} />
@@ -1033,6 +1074,68 @@ function Antena({ p }: { p: V3 }) {
   );
 }
 
+/** Puntos que avanzan sin parar por una ruta (flujo continuo, en un solo sentido). */
+function Flujo({ ruta, color, n = 5, periodo = 1.6, size = 0.04 }: { ruta: V3[]; color: string; n?: number; periodo?: number; size?: number }) {
+  const refs = useRef<(Mesh | null)[]>([]);
+  useFrame(({ clock }) => {
+    const t = clock.getElapsedTime();
+    refs.current.forEach((m, i) => {
+      if (m) enRuta(ruta, (t / periodo + i / n) % 1, m.position);
+    });
+  });
+  return (
+    <>
+      {Array.from({ length: n }, (_, i) => (
+        <mesh key={i} ref={(m) => (refs.current[i] = m)}>
+          <sphereGeometry args={[size, 10, 8]} />
+          <meshBasicMaterial color={color} toneMapped={false} />
+        </mesh>
+      ))}
+    </>
+  );
+}
+
+/** Ruta por la charola del techo (como los cables de sensores); `dz` separa cables paralelos. */
+function rutaCharola(g: Geo, desde: V3, hasta: V3, dz = 0): V3[] {
+  const bandeja = (g.dd ? g.Y.deck : g.ceiling) - 0.1 - Math.abs(dz) * 0.5;
+  const zB = -1.19 + dz;
+  return [desde, [desde[0], bandeja, desde[2]], [desde[0], bandeja, zB], [hasta[0], bandeja, zB], [hasta[0], hasta[1] + 0.04, hasta[2]]];
+}
+
+/** Equipo con zona para pasar el cursor (las etiquetas compactas solo aparecen al pasar por encima). */
+function Equipo({ id, p, onHover, children }: { id: string; p: V3; onHover: (id: string | undefined) => void; children: ReactNode }) {
+  return (
+    <group
+      position={p}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        onHover(id);
+      }}
+      onPointerOut={() => onHover(undefined)}
+    >
+      {children}
+    </group>
+  );
+}
+
+/** Conector del FMS Gateway bajo el tablero, con LED que late mientras llegan tramas. */
+function ConectorFms({ activo }: { activo: boolean }) {
+  const led = useRef<MeshStandardMaterial>(null);
+  useFrame(({ clock }) => {
+    if (led.current) led.current.emissiveIntensity = activo ? 1.2 + Math.sin(clock.getElapsedTime() * 18) : 0.05;
+  });
+  return (
+    <>
+      <B p={[0, 0, 0]} s={[0.28, 0.16, 0.12]} color="#1f3a5f" />
+      <B p={[0, 0, 0.065]} s={[0.17, 0.08, 0.02]} color="#0f1a2b" />
+      <mesh position={[0.1, 0.05, 0.065]}>
+        <sphereGeometry args={[0.014, 10, 8]} />
+        <meshStandardMaterial ref={led} color={COL.canH} emissive={COL.canH} emissiveIntensity={0.4} toneMapped={false} />
+      </mesh>
+    </>
+  );
+}
+
 function ChipInst({
   position,
   estado,
@@ -1081,12 +1184,14 @@ function valorPunto(pt: PuntoSensor, s?: Sensores): string | undefined {
 /** Vista "Instalación": Arduino UNO Q, sensores en su punto de montaje, cableado y pulsos de datos. */
 function Instalacion({
   sensores,
+  vehiculo,
   lectura,
   stale,
   reducedMotion,
   etiquetas,
 }: {
   sensores?: Sensores;
+  vehiculo?: Vehiculo;
   lectura?: { seq: number; recibida: string };
   stale: boolean;
   reducedMotion: boolean;
@@ -1113,10 +1218,54 @@ function Instalacion({
   const rutas = datos.filter((d) => d.instalado).map((d) => d.ruta);
   const n = rutas.length;
 
+  // FMS Gateway (bajo el tablero) → par trenzado CAN → adaptador USB-CAN junto al Arduino (solo escucha).
+  const fl = g.Y.floor;
+  const fms: V3 = [g.driverX + 0.5, fl + 0.5, -0.95];
+  const adaptador: V3 = [ard[0] + 0.38, ard[1] + 0.02, ard[2]];
+  const canH = rutaCharola(g, fms, adaptador, 0);
+  const canL = canH.map(([x, y, z]) => [x, y - 0.03, z + 0.03] as V3);
+  const conFms = !!vehiculo && !stale;
+  // Alimentación: 24 V con ignición (caja de fusibles del tablero) → convertidor 24→5 V junto al Arduino.
+  const fuente: V3 = [g.driverX + 0.5, fl + 0.88, -1.0];
+  const convertidor: V3 = [ard[0] - 0.38, ard[1] + 0.02, ard[2]];
+  const energia = rutaCharola(g, fuente, convertidor, 0.1);
+  const valorFms = vehiculo
+    ? [
+        vehiculo.velocidad_kmh !== undefined && `${Math.round(vehiculo.velocidad_kmh)} km/h`,
+        vehiculo.motor_rpm !== undefined && `${Math.round(vehiculo.motor_rpm)} rpm`,
+        vehiculo.puertas_abiertas !== undefined && (vehiculo.puertas_abiertas ? "puertas abiertas" : "puertas cerradas"),
+      ].filter(Boolean).join(" · ")
+    : "sin datos";
+
   return (
     <group>
       <Arduino p={ard} seq={lectura?.seq} activo={enLinea} />
       <Antena p={antena} />
+
+      {/* FMS Gateway → CAN (dos hilos) → adaptador USB-CAN en listen-only */}
+      <Equipo id="fms" p={fms} onHover={setHover}>
+        <ConectorFms activo={conFms && !reducedMotion} />
+      </Equipo>
+      <Line points={canH} color={COL.canH} lineWidth={2} transparent opacity={conFms ? 0.95 : 0.4} />
+      <Line points={canL} color={COL.canL} lineWidth={2} transparent opacity={conFms ? 0.95 : 0.4} />
+      <Equipo id="usbcan" p={adaptador} onHover={setHover}>
+        <B p={[0, 0, 0]} s={[0.17, 0.05, 0.08]} color="#22303f" />
+        <B p={[-0.1, 0, 0]} s={[0.04, 0.03, 0.05]} color="#c0c6cc" metal={0.6} />
+      </Equipo>
+      <Line points={[adaptador, [ard[0] + 0.17, ard[1] + 0.05, ard[2]]]} color="#2a2f36" lineWidth={2} />
+      {conFms && !reducedMotion && <Flujo ruta={canH} color={COL.canH} n={7} periodo={1.1} size={0.035} />}
+
+      {/* Alimentación 24 V con ignición → fusible → convertidor a 5 V */}
+      <Equipo id="energia" p={fuente} onHover={setHover}>
+        <B p={[0, 0, 0]} s={[0.24, 0.14, 0.1]} color="#3b2a2a" />
+        <B p={[0, 0.075, 0]} s={[0.2, 0.02, 0.08]} color={COL.energia} emissive={COL.energia} glow={0.4} />
+      </Equipo>
+      <Line points={energia} color={COL.energia} lineWidth={2} transparent opacity={0.85} />
+      <Equipo id="dcdc" p={convertidor} onHover={setHover}>
+        <B p={[0, 0, 0]} s={[0.15, 0.05, 0.1]} color="#5b6b7a" metal={0.3} />
+      </Equipo>
+      <Line points={[convertidor, [ard[0] - 0.17, ard[1] + 0.05, ard[2]]]} color={COL.energia} lineWidth={2} />
+      {!reducedMotion && <Flujo ruta={energia} color={COL.energia} n={3} periodo={3.2} size={0.03} />}
       {/* Cable del Arduino a la antena (atraviesa el techo) */}
       <Line points={[[ard[0], ard[1] + 0.06, ard[2]], [antena[0], antena[1], antena[2]]]} color="#2a2f36" lineWidth={2} />
 
@@ -1172,8 +1321,34 @@ function Instalacion({
         estado={enLinea ? "normal" : "sin_datos_recientes"}
         titulo="Arduino UNO Q"
         valor={completas ? (lectura ? `lectura #${lectura.seq}` : "sin lecturas") : `${n} sensores`}
-        detalle={completas ? `${n} ${n === 1 ? "sensor activo" : "sensores activos"} · firma HMAC + mTLS` : undefined}
+        detalle={completas ? `${n} ${n === 1 ? "sensor activo" : "sensores activos"}${conFms ? " + FMS" : ""} · firma HMAC + mTLS` : undefined}
       />
+      {(completas || hover === "fms") && (
+        <ChipInst
+          position={[fms[0], fms[1] + 0.42, fms[2] + 0.2]}
+          estado={conFms ? "normal" : vehiculo ? "sin_datos_recientes" : "no_instalado"}
+          titulo="FMS Gateway (CAN)"
+          valor={valorFms}
+          detalle={hover === "fms" ? <>Salida CAN oficial de Volvo<br />Solo escucha: el Arduino no puede transmitir</> : undefined}
+        />
+      )}
+      {(completas || hover === "usbcan") && (
+        <ChipInst
+          position={[adaptador[0] + 0.25, adaptador[1] - 0.32, adaptador[2] + 0.2]}
+          estado={conFms ? "normal" : "sin_datos_recientes"}
+          titulo="USB-CAN"
+          valor="listen-only"
+          detalle={hover === "usbcan" ? <>TX sin conectar · transceptor en silencio</> : undefined}
+        />
+      )}
+      {hover === "energia" && (
+        <ChipInst position={[fuente[0], fuente[1] + 0.32, fuente[2]]} estado="normal" titulo="24 V con ignición" valor="fusible 2 A"
+          detalle="Se apaga con la llave: no descarga la batería" />
+      )}
+      {hover === "dcdc" && (
+        <ChipInst position={[convertidor[0], convertidor[1] + 0.32, convertidor[2]]} estado="normal" titulo="Convertidor" valor="24 V → 5 V"
+          detalle="Automotriz: aguanta el arranque del motor" />
+      )}
       {completas && (
         <ChipInst
           position={[antena[0], antena[1] + 0.75, antena[2]]}
@@ -1310,6 +1485,7 @@ function CameraRig({
 /** Contenido de la escena (dentro de los contextos de modelo y librea). */
 function Escena({
   sensores,
+  vehiculo,
   estados,
   view,
   lectura,
@@ -1318,6 +1494,7 @@ function Escena({
   etiquetas,
 }: {
   sensores?: Sensores;
+  vehiculo?: Vehiculo;
   estados: { ac?: Estado; wc?: Estado; luz?: Estado };
   view: TwinView;
   lectura?: { seq: number; recibida: string };
@@ -1351,7 +1528,7 @@ function Escena({
       <ArteCostado cortado={interior} />
       <Interior sensores={sensores} estados={estados} view={view} />
       {instalacion && (
-        <Instalacion sensores={sensores} lectura={lectura} stale={stale} reducedMotion={reducedMotion} etiquetas={etiquetas} />
+        <Instalacion sensores={sensores} vehiculo={vehiculo} lectura={lectura} stale={stale} reducedMotion={reducedMotion} etiquetas={etiquetas} />
       )}
 
       {/* Una etiqueta por zona, solo si la unidad tiene ese sensor instalado (en "instalación" las da cada sensor) */}
@@ -1410,6 +1587,7 @@ function Escena({
 // ---------------------------------------------------------------- Componente
 export function BusTwin3D({
   sensores,
+  vehiculo,
   estados,
   view,
   rotate,
@@ -1424,6 +1602,8 @@ export function BusTwin3D({
   stale = false,
 }: {
   sensores?: Sensores;
+  /** Datos del FMS Gateway (vista "instalación"). */
+  vehiculo?: Vehiculo;
   estados: { ac?: Estado; wc?: Estado; luz?: Estado };
   view: TwinView;
   rotate: boolean;
@@ -1457,7 +1637,7 @@ export function BusTwin3D({
     (view === "instalacion"
       ? ` Instalación: Arduino UNO Q con ${
           sensores ? Object.keys(sensores).length : 0
-        } sensores activos${stale ? ", sin lecturas recientes" : ""}.`
+        } sensores activos${vehiculo ? " y datos del FMS Gateway por CAN en solo escucha" : ""}${stale ? ", sin lecturas recientes" : ""}.`
       : "");
 
   return (
@@ -1480,6 +1660,7 @@ export function BusTwin3D({
           <LibreaCtx.Provider value={librea}>
             <Escena
               sensores={sensores}
+              vehiculo={vehiculo}
               estados={estados}
               view={view}
               lectura={lectura}

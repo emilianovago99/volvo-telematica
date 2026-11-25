@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { PROTOTIPO, SENSORS, type SensorKey } from "../lib/sensors";
-import type { AlertEvent, EmpresaPerfil, SecurityEvent, Sensores, TelemetryEvent } from "../types/telemetry";
+import type { AlertEvent, EmpresaPerfil, SecurityEvent, Sensores, TelemetryEvent, Vehiculo } from "../types/telemetry";
 import type { ConnectionState } from "./useLiveTelemetry";
 import { DEMO_EMPRESAS, type User } from "./useSession";
 
@@ -112,7 +112,7 @@ export function useDemoTelemetry(_user?: User) {
         if (bus.sensores.includes("salida_emergencia_abierta")) sensores.salida_emergencia_abierta = p.salida;
 
         seq[bus.id] = (seq[bus.id] ?? 0) + 1;
-        batch.push({ bus_id: bus.id, seq: seq[bus.id], timestamp: now, received_at: now, sensores });
+        batch.push({ bus_id: bus.id, seq: seq[bus.id], timestamp: now, received_at: now, sensores, vehiculo: fmsDemo(bus.id, Date.now()) });
       }
 
       setTelemetry((prev) => [...prev, ...batch].slice(-MAX));
@@ -171,5 +171,33 @@ export function useDemoTelemetry(_user?: User) {
     setPerfil: (_p: EmpresaPerfil) => {},
     remoto: false as boolean,
     estilosVersion: 0,
+  };
+}
+
+/**
+ * Datos del FMS Gateway simulados: mismo recorrido de 120 s que edge-device/volvo_edge/fms.py (parada con
+ * puertas abiertas, arranque, crucero y frenado), desfasado por unidad.
+ */
+const fmsBase = new Map<string, number>();
+export function fmsDemo(bus: string, ahora: number): Vehiculo {
+  if (!fmsBase.has(bus)) fmsBase.set(bus, ahora - fmsBase.size * 37_000);
+  const t = (ahora - (fmsBase.get(bus) ?? ahora)) / 1000;
+  const c = t % 120;
+  let v = 0;
+  let rpm = 650;
+  let puertas = false;
+  if (c < 15) puertas = true;
+  else if (c < 20) puertas = c < 17;
+  else if (c < 40) [v, rpm] = [60 * ((c - 20) / 20), 900 + 800 * ((c - 20) / 20)];
+  else if (c < 90) [v, rpm] = [60 + 3 * Math.sin(c / 4), 1500 + 60 * Math.sin(c / 3)];
+  else if (c < 110) [v, rpm] = [60 * (1 - (c - 90) / 20), 1200 - 550 * ((c - 90) / 20)];
+  const indice = [...bus].reduce((s, ch) => s + ch.charCodeAt(0), 0) % 7;
+  return {
+    velocidad_kmh: Math.round(v * 100) / 100,
+    motor_rpm: Math.round(rpm * 10) / 10,
+    puertas_abiertas: puertas,
+    odometro_km: Math.round((184_250 + indice * 9_310 + (t * 40) / 3600) * 1000) / 1000,
+    motor_horas: Math.round((12_345.6 + indice * 812 + t / 3600) * 100) / 100,
+    temp_exterior_c: Math.round((24 + 4 * Math.sin((2 * Math.PI * t) / 600)) * 100) / 100,
   };
 }

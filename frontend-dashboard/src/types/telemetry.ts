@@ -23,12 +23,24 @@ export interface Sensores {
   salida_emergencia_abierta?: boolean | null;
 }
 
+/** Datos del autobús por CAN (FMS Gateway, ACEA Bus FMS v4); cada campo puede faltar. */
+export interface Vehiculo {
+  velocidad_kmh?: number;
+  motor_rpm?: number;
+  puertas_abiertas?: boolean;
+  odometro_km?: number;
+  motor_horas?: number;
+  temp_exterior_c?: number;
+}
+
 export interface TelemetryEvent {
   bus_id: string;
   seq: number;
   timestamp: string;
   received_at: string;
   sensores: Sensores;
+  /** Datos del autobús leídos del FMS Gateway (solo escucha); ausente si la unidad no tiene FMS. */
+  vehiculo?: Vehiculo;
 }
 
 export interface AlertEvent {

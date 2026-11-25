@@ -1,7 +1,7 @@
 // Validación en tiempo de ejecución de lo que llega del servidor (/ws/live y /api).
 // No se confía ciegamente en el JSON: un mensaje con forma inesperada se descarta en lugar de
 // romper la interfaz. Espejo de backend-api/app/contracts.py; sin dependencias externas a propósito.
-import type { AlertEvent, EmpresaPerfil, EstiloBus, EstiloLib, EstilosDatos, VersionEstilo, LiveEnvelope, SecurityEvent, Sensores, Severidad, TelemetryEvent, VidaUtil } from "../types/telemetry";
+import type { AlertEvent, EmpresaPerfil, EstiloBus, EstiloLib, EstilosDatos, VersionEstilo, LiveEnvelope, SecurityEvent, Sensores, Severidad, TelemetryEvent, Vehiculo, VidaUtil } from "../types/telemetry";
 import { SENSORS } from "./sensors";
 
 type Obj = Record<string, unknown>;
@@ -31,7 +31,19 @@ export function parseTelemetry(v: unknown): TelemetryEvent | null {
   if (!isObj(v) || !isStr(v.bus_id) || !isNum(v.seq) || !isFecha(v.timestamp) || !isFecha(v.received_at)) return null;
   const sensores = parseSensores(v.sensores);
   if (!sensores) return null;
-  return { bus_id: v.bus_id, seq: v.seq, timestamp: v.timestamp, received_at: v.received_at, sensores };
+  const vehiculo = parseVehiculo(v.vehiculo);
+  return { bus_id: v.bus_id, seq: v.seq, timestamp: v.timestamp, received_at: v.received_at, sensores, ...(vehiculo ? { vehiculo } : {}) };
+}
+
+const NUM_VEHICULO = ["velocidad_kmh", "motor_rpm", "odometro_km", "motor_horas", "temp_exterior_c"] as const;
+
+/** Bloque del FMS: solo campos conocidos y con su tipo; si no queda ninguno, undefined. */
+export function parseVehiculo(v: unknown): Vehiculo | undefined {
+  if (!isObj(v)) return undefined;
+  const out: Vehiculo = {};
+  for (const k of NUM_VEHICULO) if (isNum(v[k])) out[k] = v[k] as number;
+  if (typeof v.puertas_abiertas === "boolean") out.puertas_abiertas = v.puertas_abiertas;
+  return Object.keys(out).length ? out : undefined;
 }
 
 export function parseAlert(v: unknown): AlertEvent | null {

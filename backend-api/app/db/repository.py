@@ -111,18 +111,20 @@ async def telemetry_history(
     db: Database, bus_id: str, desde: datetime, hasta: datetime, limite: int
 ) -> list[dict[str, Any]]:
     """Lecturas de una unidad en [desde, hasta], las `limite` más recientes, en orden cronológico."""
-    rows = await db.reader.fetch(
-        f"""
+    sql = """
         SELECT * FROM (
-            SELECT bus_id, seq, ts_dispositivo, ts_recepcion, {_SENSOR_SQL}
+            SELECT bus_id, seq, ts_dispositivo, ts_recepcion, {cols}
             FROM telematica.telemetria
             WHERE bus_id = $1 AND ts_recepcion BETWEEN $2 AND $3
             ORDER BY ts_recepcion DESC
             LIMIT $4
         ) t ORDER BY ts_recepcion
-        """,  # noqa: S608 — solo nombres de columna fijos del catálogo
-        bus_id, desde, hasta, limite,
-    )
+        """  # solo nombres de columna fijos del catálogo
+    try:
+        cols = _SENSOR_SQL + ", " + _VEHICULO_SQL
+        rows = await db.reader.fetch(sql.format(cols=cols), bus_id, desde, hasta, limite)
+    except asyncpg.UndefinedColumnError:  # BD sin la migración 003 (FMS)
+        rows = await db.reader.fetch(sql.format(cols=_SENSOR_SQL), bus_id, desde, hasta, limite)
     return [_row_to_telemetry(r) for r in rows]
 
 
@@ -139,7 +141,18 @@ def _row_to_telemetry(r: Any) -> dict[str, Any]:
         "timestamp": r["ts_dispositivo"],
         "received_at": r["ts_recepcion"],
         "sensores": sensores,
+        **({"vehiculo": vehiculo} if (vehiculo := _vehiculo_de(r)) else {}),
     }
+
+
+def _vehiculo_de(r: Any) -> dict[str, Any]:
+    """Bloque del FMS de una fila (vacío si la unidad no tiene FMS o la BD no tiene las columnas)."""
+    out: dict[str, Any] = {}
+    for c in VEHICULO_FIELDS:
+        v = r.get(f"veh_{c}")
+        if v is not None:
+            out[c] = v if isinstance(v, bool) else float(v)
+    return out
 
 
 async def recent_alerts(db: Database, bus_ids: Iterable[str], desde: datetime, limite: int) -> list[dict]:

@@ -17,7 +17,7 @@ from app.security.auth import Principal
 RolOtorgable = Literal["responsable", "chofer"]
 
 WIDGETS_FLOTA = ("kpis", "alertas_tiempo", "alertas_tipo", "matriz", "ranking", "bitacora", "vida_util")
-WIDGETS_UNIDAD = ("alertas", "tendencias", "historico", "estadisticas", "cobertura", "desgaste")
+WIDGETS_UNIDAD = ("alertas", "tendencias", "historico", "estadisticas", "cobertura", "desgaste", "vehiculo")
 # Solo técnicos, nunca otorgables: contienen datos controlados por atacantes o de todas las empresas.
 WIDGETS_TECNICO = ("ciberseguridad", "empresas", "ingenieria", "modelos", "vida_resumen")
 # "inicio" (resumen) no se otorga: siempre lo ve técnico y responsable (lib/layout.ts, `siempre`).

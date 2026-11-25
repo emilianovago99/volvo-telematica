@@ -28,9 +28,10 @@ export interface User {
   empresas: Empresa[];
 }
 
+// Enfoque de la mentoría: el técnico es Ingeniería de Volvo y el responsable es Posventa (el cliente de la flota).
 export const ROLE_NAMES: Record<Role, string> = {
-  tecnico: "Técnico Volvo",
-  responsable: "Responsable de flota",
+  tecnico: "Ingeniería Volvo",
+  responsable: "Posventa · flota",
   chofer: "Chofer",
 };
 

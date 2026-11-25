@@ -31,6 +31,7 @@ Estado = Literal["verde", "ambar", "rojo"]
 UMBRAL_AMBAR = 80.0
 UMBRAL_ROJO = 90.0
 INTERVALO_S = 300
+ESPERA_INICIAL_S = 60
 
 
 @dataclass(frozen=True)
@@ -145,7 +146,12 @@ async def revisar(db, ws, notificar: Callable[[AlertEvent], None] | None = None)
 async def vigilar(
     db, ws, notificar: Callable[[AlertEvent], None] | None = None, intervalo_s: int = INTERVALO_S
 ) -> None:
-    """Tarea de fondo: revisa la vida útil cada `intervalo_s`. Sin la tabla (BD sin migrar) reintenta."""
+    """Tarea de fondo: revisa la vida útil cada `intervalo_s`. Sin la tabla (BD sin migrar) reintenta.
+
+    La primera revisión espera `ESPERA_INICIAL_S`: el backend y el notificador arrancan juntos y, si el aviso
+    sale antes de que el notificador responda, no llega por push ni correo (y no se vuelve a emitir).
+    """
+    await asyncio.sleep(ESPERA_INICIAL_S)
     while True:
         try:
             await revisar(db, ws, notificar)

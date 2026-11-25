@@ -87,6 +87,8 @@ export const WIDGETS: WidgetDef[] = [
     roles: TODOS, ancho: "completo", config: { sensor: "", horas: "24" } },
   { id: "estadisticas", vista: "unidad", titulo: "Estadísticas por sensor", descripcion: "Mínimo, promedio, máximo y tiempo fuera de rango",
     roles: TODOS, ancho: "dos_tercios", config: { horas: "24" } },
+  { id: "vehiculo", vista: "unidad", titulo: "Datos del autobús (CAN)", descripcion: "Velocidad, motor y puertas del FMS Gateway",
+    roles: TODOS, ancho: "tercio" },
   { id: "desgaste", vista: "unidad", titulo: "Vida útil", descripcion: "Desgaste de cada sensor de la unidad",
     roles: TODOS, ancho: "tercio" },
   { id: "cobertura", vista: "unidad", titulo: "Conectividad", descripcion: "Lecturas recibidas y huecos sin datos",
@@ -146,8 +148,39 @@ export const pestanasDe = (role: Role): Pestana[] => (role === "tecnico" || role
 const anchoDe = (w: WidgetDef, role: Role): Ancho => w.anchoPorRol?.[role] ?? w.ancho;
 const visiblePorDefecto = (w: WidgetDef, role: Role) => !w.ocultoPara?.includes(role) && (w.visible ?? true);
 
+/**
+ * Enfoque de cada rol: qué va primero y qué arranca oculto (el usuario puede mostrarlo o reordenarlo).
+ *  - técnico = Ingeniería: qué falla, cómo, cada cuánto y por qué; datos del autobús por CAN.
+ *  - responsable = Posventa: vida útil de los sensores y qué cambiar en el próximo servicio.
+ */
+const ENFOQUE: Partial<Record<Role, Partial<Record<Vista, { orden: string[]; ocultos: string[] }>>>> = {
+  tecnico: {
+    flota: {
+      orden: ["kpis", "ingenieria", "vida_util", "empresas", "matriz", "alertas_tipo", "bitacora", "ciberseguridad", "alertas_tiempo", "ranking"],
+      ocultos: ["alertas_tiempo", "ranking"],
+    },
+    unidad: { orden: ["vehiculo", "tendencias", "desgaste", "alertas", "historico", "cobertura", "estadisticas"], ocultos: ["estadisticas"] },
+  },
+  responsable: {
+    flota: { orden: ["kpis", "vida_util", "matriz", "bitacora", "alertas_tipo", "ranking", "alertas_tiempo"], ocultos: ["alertas_tiempo"] },
+    unidad: { orden: ["desgaste", "alertas", "vehiculo", "tendencias", "historico", "cobertura", "estadisticas"], ocultos: ["estadisticas"] },
+  },
+};
+
+const visibleDe = (w: WidgetDef, vista: Vista, role: Role) =>
+  visiblePorDefecto(w, role) && !(ENFOQUE[role]?.[vista]?.ocultos.includes(w.id) ?? false);
+
+function enOrden(defs: WidgetDef[], vista: Vista, role: Role): WidgetDef[] {
+  const orden = ENFOQUE[role]?.[vista]?.orden;
+  if (!orden) return defs;
+  const pos = (id: string) => (orden.includes(id) ? orden.indexOf(id) : orden.length);
+  return [...defs].sort((a, b) => pos(a.id) - pos(b.id));
+}
+
 export const layoutPorDefecto = (vista: Vista, role: Role, otorgados?: readonly string[]): WidgetItem[] =>
-  permitidos(vista, role, otorgados).map((w) => ({ id: w.id, ancho: anchoDe(w, role), visible: visiblePorDefecto(w, role), config: { ...w.config } }));
+  enOrden(permitidos(vista, role, otorgados), vista, role).map((w) => ({
+    id: w.id, ancho: anchoDe(w, role), visible: visibleDe(w, vista, role), config: { ...w.config },
+  }));
 
 const esAncho = (v: unknown): v is Ancho => ANCHOS.some((a) => a.id === v);
 
@@ -171,15 +204,16 @@ export function normalizar(raw: unknown, vista: Vista, role: Role, otorgados?: r
       out.push({ id: def.id, ancho: esAncho(ancho) ? ancho : anchoDe(def, role), visible: visible !== false, config: cfg });
     }
   }
-  for (const d of defs) {
-    if (!out.some((o) => o.id === d.id)) out.push({ id: d.id, ancho: anchoDe(d, role), visible: visiblePorDefecto(d, role), config: { ...d.config } });
+  for (const d of enOrden(defs, vista, role)) {
+    if (!out.some((o) => o.id === d.id)) out.push({ id: d.id, ancho: anchoDe(d, role), visible: visibleDe(d, vista, role), config: { ...d.config } });
   }
   return out;
 }
 
 // ---------------------------------------------------------------- Almacenamiento
 
-const PREFIJO = "volvo.panel.v1";
+// v2: diseño enfocado por rol (Ingeniería / Posventa). Los diseños v1 guardados se ignoran una vez.
+const PREFIJO = "volvo.panel.v2";
 export const claveVista = (usuario: string, vista: Vista) => `${PREFIJO}.${usuario}.${vista}`;
 export const claveUnidad = (usuario: string, bus: string) => `${PREFIJO}.${usuario}.unidad.${bus}`;
 

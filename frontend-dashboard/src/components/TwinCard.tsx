@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useReducedMotion } from "../hooks/useReducedMotion";
 import { describirModelo, type Librea, type Modelo } from "../lib/flota";
 import type { Estado } from "../lib/sensors";
-import type { Sensores } from "../types/telemetry";
+import type { Sensores, Vehiculo } from "../types/telemetry";
 import { BusTwin3D, type TwinApi, type TwinView } from "./BusTwin3D";
 import { IconCollapse, IconExpand, IconMinus, IconPlus, IconReset } from "./icons";
 
@@ -19,6 +19,7 @@ const VIEWS: { id: TwinView; label: string }[] = [
 export function TwinCard({
   busId,
   sensores,
+  vehiculo,
   estados,
   modelo,
   librea,
@@ -28,6 +29,8 @@ export function TwinCard({
 }: {
   busId?: string;
   sensores?: Sensores;
+  /** Datos del FMS Gateway (CAN, solo escucha). */
+  vehiculo?: Vehiculo;
   estados: { ac?: Estado; wc?: Estado; luz?: Estado };
   modelo: Modelo;
   librea: Librea;
@@ -102,8 +105,8 @@ export function TwinCard({
           <p className={`text-xs text-muted ${expanded ? "" : "hidden sm:block"}`}>
             {view === "instalacion"
               ? expanded
-                ? "Arduino UNO Q, sensores en su punto de montaje y cableado. Pasa el cursor por un sensor para ver su ficha"
-                : "Arduino UNO Q y sus sensores. Pasa el cursor por un sensor o abre en pantalla completa para ver todo"
+                ? "Arduino UNO Q, sensores, FMS Gateway por CAN y alimentación de 24 V. Pasa el cursor por un equipo para ver su ficha"
+                : "Arduino UNO Q, sensores y FMS Gateway. Pasa el cursor por un equipo o abre en pantalla completa para ver todo"
               : view === "interior"
               ? modelo.pisos === 2
                 ? "Techo y costado retirados: se ve el piso superior y, por el costado, el inferior"
@@ -154,6 +157,7 @@ export function TwinCard({
 
       <BusTwin3D
         sensores={sensores}
+        vehiculo={vehiculo}
         estados={estados}
         view={view}
         rotate={rotate}
@@ -193,7 +197,14 @@ export function TwinCard({
         <Legend color="bg-ok" label="Normal" />
         <Legend color="bg-[#c2560f]" label="Atención" />
         <Legend color="bg-[#aab1ba]" label="Sin datos / no instalado" />
-        {view === "instalacion" && <Legend color="bg-[#7fe8ff]" label="Pulso = lectura firmada enviada" />}
+        {view === "instalacion" && (
+          <>
+            <Legend color="bg-[#7fe8ff]" label="Lectura de sensor" />
+            <Legend color="bg-[#f5c542]" label="Firma HMAC" />
+            <Legend color="bg-[#f08a4a]" label="CAN del FMS (solo escucha)" />
+            <Legend color="bg-[#e5484d]" label="24 V → 5 V" />
+          </>
+        )}
       </ul>
     </section>
   );

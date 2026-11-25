@@ -38,6 +38,7 @@ import {
   type UnidadResumen,
 } from "./FleetWidgets";
 import { Conectividad, Estadisticas, Historico, HORAS_OPCIONES, SelectorSensor, sensoresEn } from "./UnitWidgets";
+import { DatosCan } from "./DatosCan";
 import { IngenieriaPanel } from "./Ingenieria";
 import { DIAS_INICIO, InicioResponsable, InicioTecnico } from "./Inicio";
 import { ComparativaModelos } from "./Modelos";
@@ -406,6 +407,11 @@ export function renderUnidad(item: WidgetItem, c: UnidadCtx): WidgetView | null 
         body: <Estadisticas resumen={r.data} cargando={r.cargando} />,
       };
     }
+    case "vehiculo":
+      return {
+        meta: <span className="text-xs text-muted">solo escucha</span>,
+        body: <DatosCan history={c.history} now={c.now} />,
+      };
     case "desgaste":
       return {
         body: (
