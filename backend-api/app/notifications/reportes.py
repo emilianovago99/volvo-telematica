@@ -602,7 +602,7 @@ async def programar(despachador, db, auth: AuthService, intervalo_s: float = INT
             if local.hour == s.resumen_diario_hora and ultimo_diario != local.date():
                 ultimo_diario = local.date()
                 for e in auth.assignments.empresas.values():
-                    para = despachador.correos_empresa.get(e.id) or despachador.correos
+                    para = despachador.correos_empresa.get(e.id)  # solo la empresa (ver correos_de)
                     if e.buses and para:
                         r = await resumen_diario(
                             db, e, s.public_origin, s.zona_horaria, despachador.contacto_posventa

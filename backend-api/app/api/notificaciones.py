@@ -159,7 +159,7 @@ async def _reporte(request: Request, user: User, db: Db, tipo: str, empresa: str
     if e is None:
         raise HTTPException(status_code=404, detail="Empresa no encontrada")
     r = await reportes.resumen_diario(db, e, s.public_origin, s.zona_horaria, despachador.contacto_posventa)
-    return r, despachador.correos_empresa.get(e.id) or despachador.correos
+    return r, despachador.correos_empresa.get(e.id, [])  # solo la lista de la empresa (ver correos_de)
 
 
 @router.get("/resumen")

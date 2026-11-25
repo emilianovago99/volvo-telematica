@@ -118,7 +118,9 @@ el `.env` **del servidor**.
   Muestra el correo tal como llega (o solo el texto) y permite descargar los CSV aunque el correo no esté
   configurado; si lo está, **Enviar ahora**. API: `GET/POST /api/notificaciones/resumen?tipo=diario|confiabilidad`
   (diario: responsable de su empresa o técnico; confiabilidad: técnico).
-- Destinatarios: `CORREO_EMPRESAS` (JSON por empresa), `CORREO_TECNICOS`; si faltan, `CORREO_ALERTAS`.
+- Destinatarios: lo de cada empresa (emergencias, posventa, resumen diario) va **solo** a su lista en
+  `CORREO_EMPRESAS`; sin lista, no se envía (nunca cae a la lista general, que es de Volvo). Lo del técnico va a
+  `CORREO_TECNICOS` y, si falta, a `CORREO_ALERTAS`.
 - El técnico puede probar el correo: campana → **Probar correo de alertas** (si está configurado).
 - Este SMTP es exclusivo del `notifier`; no configura los correos de inicio de sesión/invitación de Keycloak.
   Para estos últimos, consulta [Acceso por correo e invitaciones](despliegue-oracle.md#acceso-por-correo-e-invitaciones-keycloak).

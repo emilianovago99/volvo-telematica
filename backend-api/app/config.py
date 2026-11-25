@@ -59,13 +59,15 @@ class Settings(BaseSettings):
     # Calibración del nivel por unidad mientras el equipo manda otra escala (app/calibracion.py):
     # "VOLVO-9800-01=78.8:100" = lo que manda con el recipiente vacío : lo que mandaría lleno.
     calibracion_nivel: str = ""
-    # Destinatarios de las alertas críticas por correo, separados por coma (APP_CORREO_ALERTAS). Vacío = sin
-    # correo. Se configura en el .env del servidor, nunca en el repo (son direcciones reales).
+    # Lista general de Volvo, separada por coma (APP_CORREO_ALERTAS): prueba de correo y, si no hay
+    # APP_CORREO_TECNICOS, reportes y ataques del técnico. NO recibe lo de las empresas (emergencias,
+    # posventa).
+    # Se configura en el .env del servidor, nunca en el repo (son direcciones reales).
     correo_alertas: str = ""
     # Zona horaria para la hora que aparece en los correos y para programar los reportes.
     zona_horaria: str = "America/Mexico_City"
     # Correos por empresa (emergencias, posventa y resumen diario), JSON: {"omnibus": ["jefe@..."]}
-    # (APP_CORREO_EMPRESAS). Una empresa sin lista usa APP_CORREO_ALERTAS.
+    # (APP_CORREO_EMPRESAS). Una empresa sin lista no recibe esos correos.
     correo_empresas: str = ""
     # Correos de los técnicos de Volvo (reporte diario de confiabilidad y ataques), separados por coma.
     # Vacío = APP_CORREO_ALERTAS.

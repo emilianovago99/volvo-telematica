@@ -120,9 +120,13 @@ class Despachador:
         return next((e for e in self.auth.assignments.empresas.values() if bus_id in e.buses), None)
 
     def correos_de(self, bus_id: str) -> list[str]:
-        """Correos de la empresa de la unidad; si no tiene lista propia, la lista general."""
+        """Correos de la empresa de la unidad (APP_CORREO_EMPRESAS).
+
+        Sin respaldo a la lista general a propósito: emergencias, posventa y resumen diario son para quien
+        opera la flota (responsable). La lista general (APP_CORREO_ALERTAS) es de Volvo y no los recibe.
+        """
         e = self.empresa_de(bus_id)
-        return (self.correos_empresa.get(e.id) if e else None) or self.correos
+        return list(self.correos_empresa.get(e.id, [])) if e else []
 
     async def _suscripciones(self) -> list[push.Suscripcion]:
         if self.db is None:

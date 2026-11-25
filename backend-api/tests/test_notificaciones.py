@@ -341,10 +341,11 @@ async def test_emergencia_va_por_correo_a_su_empresa_una_sola_vez(auth, monkeypa
     await d.notificar(alerta(bus="VOLVO-9800-02", tipo="ac_temp_alta", severidad="advertencia"))  # sin correo
     await d.notificar(alerta(bus="VOLVO-9800-03", tipo="extintor_sin_presion"))
     correos = [c for ruta, c in peticiones if ruta == "/correo"]
-    assert len(correos) == 2
-    assert correos[0]["para"] == ["a@example.com"]  # Tec Laguna no tiene lista propia: la general
-    assert correos[0]["asunto"].startswith("Emergencia · VOLVO-9800-01")
-    assert correos[1]["para"] == ["jefe@omnibus.example"]
+    # Tec Laguna no tiene lista propia: NO cae a la lista general (es de Volvo, no del responsable).
+    assert len(correos) == 1
+    assert correos[0]["para"] == ["jefe@omnibus.example"]
+    assert correos[0]["asunto"].startswith("Emergencia · VOLVO-9800-03")
+    assert "a@example.com" not in json.dumps(peticiones)
 
 
 async def test_vida_util_correo_de_posventa_y_aviso_silencioso(auth, monkeypatch):
@@ -353,7 +354,8 @@ async def test_vida_util_correo_de_posventa_y_aviso_silencioso(auth, monkeypatch
 
     monkeypatch.setattr(push, "todas", todas)
     peticiones, cliente = notifier_con_correo()
-    d = Despachador(SimpleNamespace(), auth, "http://notifier", cliente, correos=["a@example.com"],
+    d = Despachador(SimpleNamespace(), auth, "http://notifier", cliente, correos=["volvo@example.com"],
+                    correos_empresa={"tec-laguna": ["flota@tec.example"]},
                     contacto_posventa="Centro de servicio de prueba")
     ambar = alerta(tipo="vida_util_ambar_ac_temp_c", severidad="advertencia",
                    mensaje="Temperatura del A/C (DS18B20) al 84 % de su vida útil")
