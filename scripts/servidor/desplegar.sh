@@ -49,6 +49,28 @@ cd "$APP"
 tar -czf "$REL/anterior.tgz" --exclude=./secrets --exclude=./deploy --exclude=./.env .
 ANTERIOR="$(cat "$REL/actual" 2>/dev/null || echo desconocido)"
 
+# Deja el código EXACTAMENTE como el paquete: extrae y borra los archivos que ya no vienen en él (si no, un
+# archivo eliminado del repo se quedaría en el servidor y podría romper la compilación). Nunca toca secrets/,
+# deploy/ ni .env (secretos, certificados y estado del servidor).
+sincronizar() {
+  local paquete="$1" esperados="$TMP/esperados" presentes="$TMP/presentes"
+  tar -tzf "$paquete" | sed 's#^\./##; /\/$/d; /^$/d' | sort -u > "$esperados"
+  tar -xzf "$paquete" -C "$APP"
+  # -prune: no entra a secrets/ ni deploy/ (sus carpetas son de los usuarios de los contenedores).
+  (cd "$APP" && find . \( -path ./secrets -o -path ./deploy \) -prune -o -type f -not -name '.env' -printf '%P\n') \
+    | sort -u > "$presentes"
+  local sobran
+  sobran="$(comm -23 "$presentes" "$esperados")"
+  if [ -n "$sobran" ]; then
+    log "Borrando $(wc -l <<<"$sobran") archivo(s) que ya no están en el repo"
+    while IFS= read -r f; do
+      [ -n "$f" ] && rm -f -- "$APP/$f"
+    done <<<"$sobran"
+    (cd "$APP" && find . \( -path ./secrets -o -path ./deploy \) -prune -o -mindepth 1 -type d -empty -print0 \
+      | xargs -0 -r rmdir 2>/dev/null) || true
+  fi
+}
+
 verificar() {
   local ok=""
   for _ in $(seq 1 60); do
@@ -83,7 +105,7 @@ aplicar() {
   grep -E "Recreat|Creat|Built" "$TMP/up.log" | tail -15 || true
 }
 
-tar -xzf "$TMP/release.tgz" -C "$APP"
+sincronizar "$TMP/release.tgz"
 if aplicar && verificar; then
   echo "$SHA" > "$REL/actual"
   log "OK: en línea el commit $SHA (antes: $ANTERIOR)"
@@ -95,7 +117,7 @@ fi
 log "La verificación falló. Últimos logs:"
 "${C[@]}" logs --tail=30 backend-api frontend-dashboard 2>&1 | tail -40 || true
 log "Restaurando la versión anterior ($ANTERIOR)…"
-tar -xzf "$REL/anterior.tgz" -C "$APP"
+sincronizar "$REL/anterior.tgz"
 aplicar || true
 if verificar; then log "Versión anterior restaurada y en línea."; else log "¡La versión anterior TAMPOCO responde! Revisar a mano."; fi
 falla "despliegue de $SHA rechazado"

@@ -95,7 +95,8 @@ Reglas para que el despliegue automático funcione:
   `database/migrations/`: se ejecuta en cada despliegue.
 - Cambios en `identity/realm-demo.json` **no** se aplican solos (el realm no se reimporta para conservar los 2FA).
 - Si cambias `scripts/servidor/desplegar.sh`, reinstálalo en el servidor (paso 1): no se actualiza solo.
-- Archivos borrados del repo no se borran del servidor (no afecta mientras nada los use).
+- El código del servidor queda **idéntico** al commit: los archivos borrados del repo también se borran allá
+  (nunca `secrets/`, `deploy/` ni `.env`). La vuelta atrás usa el mismo mecanismo.
 
 Ver qué versión está en línea: `ssh -i maestro.key ubuntu@138.2.215.237 cat volvo-releases/actual`.
 
