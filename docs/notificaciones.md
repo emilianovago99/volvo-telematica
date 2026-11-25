@@ -6,26 +6,40 @@ extremo a extremo (el servicio push del navegador no puede leerlo).
 
 ## Quién recibe qué
 
-| Severidad   | Responsable          | Técnico (Volvo)       | Chofer |
-|-------------|----------------------|-----------------------|--------|
-| Crítica     | Sí                   | Sí (todas las unidades) | No   |
-| Advertencia | Sí (sus unidades)    | No                    | No     |
-| Info        | No                   | No                    | No     |
+Cada rol recibe lo que **puede atender**, no "lo más grave". Por eso la política va por **rol y categoría**
+(`backend-api/app/notifications/policy.py`, `POLITICA`), no por severidad.
 
+| Categoría | Ejemplos | Responsable (opera la flota) | Técnico (Volvo, producto) |
+|---|---|---|---|
+| Seguridad del pasajero | Extintor sin presión, salida de emergencia abierta | Aviso **inmediato** que se queda en pantalla + **correo** | — |
+| Operación | A/C, CO₂, agua, sanitario, temperatura de cabina | Aviso **agrupado** | — (dashboard y reporte semanal) |
+| Sin señal | Unidad sin enviar datos | Aviso agrupado a los **15 min** | Aviso agrupado a la **1 h** |
+| Mantenimiento | Sensor al 80 % / 90 % de su vida útil | **Correo de posventa** en ambos umbrales; aviso **silencioso** solo al 90 % | — (pestaña Vida útil y reporte semanal) |
+| Ciberseguridad | Firma inválida, replay, unidad desconocida | — | Aviso **inmediato** con el primero; luego **un resumen cada 15 min** |
+| Info | Humedad | Solo dashboard | Solo dashboard |
+
+- **El chofer no recibe nada en el celular**: va manejando.
 - El alcance es el mismo que el del WebSocket (`backend-api/config/assignments.json`): un responsable solo recibe
-  alertas de las unidades de su empresa.
-- **El chofer no recibe notificaciones en el celular**: va manejando. Un aviso en cabina (luz, zumbador y botón
-  "Enterado" conectados al edge) está en evaluación por el equipo.
-- La política vive en `backend-api/app/notifications/policy.py` (`POLITICA`).
+  avisos de las unidades de su empresa.
+- **En el dashboard** las ventanas emergentes siguen el mismo criterio: el responsable ve emergencias, operación
+  y sin señal; el técnico, los ataques bloqueados. Todo lo demás queda en la campana y en la bitácora.
 
-## Contenido y anti-spam
+## Anti-spam
 
-- **Contenido mínimo**: `Alerta crítica · VOLVO-9800-02` + texto fijo por tipo ("Salida de emergencia abierta").
-  Sin valores de sensores ni nombres: la notificación se ve en la pantalla de bloqueo.
 - El motor de alertas emite una sola vez mientras la condición sigue activa; además, la misma alerta (unidad +
-  tipo) no se vuelve a notificar antes de **10 minutos** aunque la condición oscile.
-- Las críticas se quedan en pantalla hasta que el usuario las atiende (`requireInteraction`). La misma alerta
-  reemplaza a la anterior en lugar de acumularse (`tag`).
+  tipo) no se repite antes de **10 minutos** aunque oscile.
+- **Agrupación** (`VENTANA_S`, 3 min por usuario): el primer aviso sale al instante; lo que llegue en los
+  siguientes 3 minutos se junta en uno solo ("2 unidades requieren atención" + las primeras tres). Una racha
+  produce como máximo un aviso cada 3 minutos. Las emergencias no esperan.
+- **Ataques** (`ATAQUES_S`, 15 min): el primero sale al instante; después, un solo resumen por ventana
+  ("12 mensajes rechazados en los últimos 15 min"). El aviso nunca incluye datos del mensaje rechazado (los
+  controla el atacante).
+- **Sin señal** (`notifications/senal.py`): un aviso por umbral y por corte; se re-arma cuando la unidad vuelve a
+  reportar. Al reiniciar el backend se siembra con la última recepción de cada unidad, así un corte viejo no se
+  vuelve a avisar. El aviso de 15 min se **guarda como alerta** (`sin_senal`): queda en la bitácora y sirve para
+  analizar la conectividad por modelo.
+- Contenido mínimo en el aviso: `Emergencia · VOLVO-9800-02` + texto fijo por tipo. Sin valores de sensores ni
+  nombres: la notificación se ve en la pantalla de bloqueo. La misma alerta reemplaza a la anterior (`tag`).
 
 ## Arquitectura
 
@@ -51,6 +65,8 @@ MQTT ─► backend-api ──(cola en memoria)──► notifier ──► serv
 | POST | `/api/notificaciones/suscripcion` | Alta del navegador actual (`PushSubscription.toJSON()`) |
 | DELETE | `/api/notificaciones/suscripcion` | Baja del navegador actual (solo las propias) |
 | POST | `/api/notificaciones/prueba` | Notificación de prueba a los navegadores propios |
+| GET | `/api/notificaciones/resumen?tipo=diario\|semanal` | Vista previa del reporte por correo (texto y CSV) |
+| POST | `/api/notificaciones/resumen` | Envía ese reporte ahora a sus destinatarios |
 
 Máximo 10 navegadores por cuenta. Todo queda en la bitácora de auditoría.
 
@@ -63,17 +79,34 @@ puede **Enviar una prueba**.
 - iPhone/iPad (iOS 16.4+): primero *Compartir → Agregar a pantalla de inicio* y abrir el dashboard desde ahí.
 - Requiere HTTPS (o `localhost`).
 
-## Correo (alertas críticas)
+## Correo: emergencias, posventa y reportes
 
-Además del aviso del navegador, las **alertas críticas** (salida de emergencia abierta, extintor sin presión)
-se envían por correo a una lista fija de destinatarios. Solo críticas: el correo es más lento y más invasivo.
-Mismo contenido mínimo, mismo anti-spam (10 min por unidad + tipo). Apagado por defecto.
+Apagado por defecto. Lo envía el `notifier` por SMTP con STARTTLS (puerto 587); la contraseña vive en
+`secrets/notifier/smtp_password`, nunca en el repo ni en `.env`. Las direcciones son datos reales y van solo en
+el `.env` **del servidor**.
 
-- Envía el `notifier` por SMTP con STARTTLS (puerto 587). La contraseña vive en
-  `secrets/notifier/smtp_password`; nunca en el repo ni en `.env`.
-- Los destinatarios (`CORREO_ALERTAS`) y la cuenta (`SMTP_*`) van en el `.env` **del servidor**: son datos
-  reales y el repo es público.
-- El técnico puede probarlo: campana → **Probar correo de alertas** (aparece solo si está configurado).
+| Correo | Cuándo | A quién |
+|---|---|---|
+| **Emergencia** | Extintor sin presión o salida de emergencia abierta | Empresa de la unidad |
+| **Posventa** | Un sensor llega al 80 % (programar en el próximo servicio) o al 90 % (cambio prioritario) | Empresa de la unidad |
+| **Resumen diario** | Cada día a las `RESUMEN_DIARIO_HORA` (7:00) | Empresa (responsable) |
+| **Reporte semanal** | Lunes a las `RESUMEN_SEMANAL_HORA` (8:00) | Técnicos de Volvo |
+
+- **Posventa**: dice qué sensor, de qué unidad, a qué % llegó y cuándo llega al 100 %; recomienda qué hacer,
+  qué refacción pedir (modelo del sensor) y a quién llamar (`CONTACTO_POSVENTA`). Pide registrar el cambio en el
+  dashboard para reiniciar el contador.
+- **Resumen diario** (responsable): unidades reportando y sin señal, alertas de 24 h por categoría, unidades
+  con más alertas, lo que más se repitió, y mantenimiento (cambiar ya / próximos con fecha) con recomendación y
+  contacto. Adjunto: CSV de las alertas del día.
+- **Reporte semanal** (técnico): hallazgos (incluye si un problema aparece en **todos** los clientes con ese
+  modelo, apunta a producto, o en **uno solo**, apunta a uso), confiabilidad por modelo normalizada por
+  unidad con tendencia contra la semana anterior, vida útil por tipo de sensor (cambios a 30 y 90 días),
+  conectividad y ciberseguridad. Adjuntos: reporte por modelo, plan de reemplazos y alertas de la semana (CSV).
+- **Vista previa**: campana → *Reportes por correo* → *Ver resumen diario* / *Ver reporte semanal*. Muestra el
+  mismo texto y permite descargar los CSV aunque el correo no esté configurado; si lo está, **Enviar ahora**.
+  API: `GET/POST /api/notificaciones/resumen` (diario: responsable de su empresa o técnico; semanal: técnico).
+- Destinatarios: `CORREO_EMPRESAS` (JSON por empresa), `CORREO_TECNICOS`; si faltan, `CORREO_ALERTAS`.
+- El técnico puede probar el correo: campana → **Probar correo de alertas** (si está configurado).
 - Este SMTP es exclusivo del `notifier`; no configura los correos de inicio de sesión/invitación de Keycloak.
   Para estos últimos, consulta [Acceso por correo e invitaciones](despliegue-oracle.md#acceso-por-correo-e-invitaciones-keycloak).
 
@@ -106,6 +139,10 @@ SMTP_PORT=587
 SMTP_USER=cuenta-del-proyecto@gmail.com
 SMTP_FROM=cuenta-del-proyecto@gmail.com
 CORREO_ALERTAS=destinatario@ejemplo.com
+# Opcional:
+CORREO_EMPRESAS={"omnibus":["jefe@omnibus.com"],"tec-laguna":["flota@tec.mx"]}
+CORREO_TECNICOS=ingenieria@ejemplo.com
+CONTACTO_POSVENTA=Centro de servicio · posventa@ejemplo.com · 800 000 0000
 ```
 
 `CORREO_ALERTAS` admite varias direcciones separadas por coma. Para revisar que no quedó nada repetido o a
@@ -137,7 +174,7 @@ cae en spam.
 
 ## Siguientes pasos (no implementados)
 
-1. Canal para críticas que nadie atiende: Telegram (demo) o WhatsApp Business (producción) al responsable.
-2. Botón "Atendida" y escalamiento al técnico si una crítica no se atiende en X minutos.
-3. Correo por usuario (tomado de su cuenta en Keycloak) en lugar de una lista fija, resumen diario y
-   preferencias por usuario (qué recibe y en qué horario).
+1. Canal para emergencias que nadie atiende: Telegram (demo) o WhatsApp Business (producción) al responsable.
+2. Botón "Atendida" y escalamiento si una emergencia no se atiende en X minutos.
+3. Correo por usuario (tomado de su cuenta en Keycloak) en lugar de listas por empresa, y preferencias por
+   usuario (qué recibe y en qué horario).

@@ -12,6 +12,10 @@ from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _lista(valor: str) -> list[str]:
+    return [c.strip() for c in valor.split(",") if c.strip()]
+
+
 def _read_secret(path: Path) -> str:
     return path.read_text(encoding="utf-8").strip()
 
@@ -44,7 +48,10 @@ class Settings(BaseSettings):
     oidc_internal_url: str = "http://keycloak:8080/identity/realms/volvo-demo"
     oidc_client_id: str = "dashboard"
     assignments_file: Path = Path("/srv/config/assignments.json")
-    session_lifetime_s: int = 900
+    # Sesión del dashboard: se renueva con el uso. Vence tras `session_inactividad_s` sin usarse (7 días) y,
+    # en cualquier caso, a los `session_max_s` de haber entrado (30 días).
+    session_inactividad_s: int = 7 * 24 * 3600
+    session_max_s: int = 30 * 24 * 3600
     # Servicio de envío de notificaciones push (única salida a internet; red_notificaciones).
     notifier_url: str = "http://notifier:8080"
     # Capacidad del tanque de agua limpia del sanitario (L): escala el % que mide el HC-SR04 (Ingeniería).
@@ -52,12 +59,39 @@ class Settings(BaseSettings):
     # Destinatarios de las alertas críticas por correo, separados por coma (APP_CORREO_ALERTAS). Vacío = sin
     # correo. Se configura en el .env del servidor, nunca en el repo (son direcciones reales).
     correo_alertas: str = ""
-    # Zona horaria para la hora que aparece en los correos.
+    # Zona horaria para la hora que aparece en los correos y para programar los reportes.
     zona_horaria: str = "America/Mexico_City"
+    # Correos por empresa (emergencias, posventa y resumen diario), JSON: {"omnibus": ["jefe@..."]}
+    # (APP_CORREO_EMPRESAS). Una empresa sin lista usa APP_CORREO_ALERTAS.
+    correo_empresas: str = ""
+    # Correos de los técnicos de Volvo (reporte semanal), separados por coma. Vacío = APP_CORREO_ALERTAS.
+    correo_tecnicos: str = ""
+    # Contacto que aparece en los correos de posventa (vida útil de sensores).
+    contacto_posventa: str = "tu distribuidor autorizado de Volvo Buses"
+    # Reportes por correo (hora local): resumen diario al responsable y semanal al técnico (lunes).
+    resumen_diario_hora: int = 7
+    resumen_semanal_hora: int = 8
 
     @property
     def correos_alertas(self) -> list[str]:
-        return [c.strip() for c in self.correo_alertas.split(",") if c.strip()]
+        return _lista(self.correo_alertas)
+
+    @property
+    def correos_tecnicos(self) -> list[str]:
+        return _lista(self.correo_tecnicos) or self.correos_alertas
+
+    @property
+    def correos_por_empresa(self) -> dict[str, list[str]]:
+        try:
+            raw = json.loads(self.correo_empresas) if self.correo_empresas.strip() else {}
+        except json.JSONDecodeError:
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        return {
+            str(k): [c.strip() for c in v if isinstance(c, str) and c.strip()]
+            for k, v in raw.items() if isinstance(v, list)
+        }
 
     # --- Rutas de material TLS (mTLS hacia el broker) ---
     @property

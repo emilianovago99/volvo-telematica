@@ -23,9 +23,10 @@ import { useDemoSession, useSession, type Empresa, type SessionStatus, type Sign
 import { useEmpresas } from "./lib/empresas";
 import { libreaPara, modeloDe } from "./lib/flota";
 import { pestanasDe, type PestanaId } from "./lib/layout";
-import { formatHora, formatRelativo } from "./lib/format";
+import { avisoEnPantalla } from "./lib/alertFilters";
+import { formatHora, formatRelativo, securityLabel } from "./lib/format";
 import { SENSORS, estadoSensor, estadoZona, puertaAbiertaSegundos, sensoresPresentes } from "./lib/sensors";
-import type { TelemetryEvent } from "./types/telemetry";
+import type { AlertEvent, TelemetryEvent } from "./types/telemetry";
 
 // Modo demo solo en desarrollo (`npm run dev` → http://localhost:5173/?demo): datos simulados y
 // sesión ficticia (técnico por defecto; /?demo=responsable o /?demo=chofer), sin backend ni Keycloak.
@@ -224,6 +225,24 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
     panelIng?.config.horas === "168" ? 168 : 24,
     useMemo(() => [...new Set(flota.flatMap((f) => f.units.map((u) => u.id)))].sort(), [flota]),
   );
+  // Ventanas emergentes: solo lo que a ese rol le toca atender (mismo criterio que los avisos al celular).
+  // Responsable: emergencias, operación y sin señal. Técnico: ataques bloqueados. Lo demás, en la campana.
+  const toasts = useMemo(
+    () =>
+      tecnico
+        ? securityEvents.map(
+            (e): AlertEvent => ({
+              bus_id: "",
+              seq: Date.parse(e.ocurrido_en),
+              tipo: `ataque_${e.tipo}`,
+              severidad: "critica",
+              mensaje: `Ataque bloqueado: ${securityLabel(e.tipo).toLowerCase()}`,
+              creada_en: e.ocurrido_en,
+            }),
+          )
+        : alerts.filter((a) => avisoEnPantalla(user.role, a)),
+    [tecnico, securityEvents, alerts, user.role],
+  );
   // Un único aviso para lectores de pantalla con la alerta más reciente (no un live region por fila).
   const ultimaAlerta = alerts[0];
 
@@ -385,7 +404,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
         now={now}
       />
 
-      <AlertToasts alerts={alerts} onOpen={abrirUnidad} empresaDe={empresaDe} />
+      <AlertToasts alerts={toasts} onOpen={(bus) => (bus ? abrirUnidad(bus) : navegar({ tab: "seguridad" }))} empresaDe={empresaDe} />
       {estiloAbierto && busId && empresaDe(busId) && (
         <EstilosDialog
           busId={busId}

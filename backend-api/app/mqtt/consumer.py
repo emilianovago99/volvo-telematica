@@ -29,8 +29,13 @@ def build_tls_context(s: Settings) -> ssl.SSLContext:
     return ctx  # check_hostname=True: el certificado del broker debe tener SAN DNS:mqtt-broker
 
 
-async def _report(event: SecurityEvent, ws: ConnectionManager, db: Database | None) -> None:
-    """Bitácora de seguridad: log estructurado + BD (append-only) + técnicos conectados."""
+async def _report(
+    event: SecurityEvent,
+    ws: ConnectionManager,
+    db: Database | None,
+    avisar: Callable[[SecurityEvent], None] | None = None,
+) -> None:
+    """Bitácora de seguridad: log estructurado + BD (append-only) + técnicos conectados (+ aviso push)."""
     log_event(event)
     if db is not None:
         try:
@@ -38,6 +43,8 @@ async def _report(event: SecurityEvent, ws: ConnectionManager, db: Database | No
         except (OSError, asyncpg.PostgresError) as exc:
             logger.error("No se pudo persistir el evento de seguridad (%s)", type(exc).__name__)
     await ws.broadcast(LiveEnvelope(type="security_event", data=event))
+    if avisar is not None:
+        avisar(event)  # solo encola
 
 
 async def _persist(msg: TelemetryMessage, topic: str, db: Database | None) -> MessageRejected | None:
@@ -64,11 +71,13 @@ async def handle_message(
     db: Database | None = None,
     alerts: AlertEngine | None = None,
     notificar: Callable[[AlertEvent], None] | None = None,
+    seguridad: Callable[[SecurityEvent], None] | None = None,
+    visto: Callable[[str, int, datetime], None] | None = None,
 ) -> None:
     try:
         msg = validate_message(topic, raw, s.device_keys, guard, s.max_payload_bytes)
     except MessageRejected as exc:
-        await _report(build_event(exc, topic), ws, db)
+        await _report(build_event(exc, topic), ws, db, seguridad)
         return
 
     try:
@@ -78,10 +87,12 @@ async def handle_message(
         logger.error("No se pudo persistir la lectura %s#%d (%s)", msg.bus_id, msg.seq, type(exc).__name__)
         return
     if rejected is not None:
-        await _report(build_event(rejected, topic), ws, db)
+        await _report(build_event(rejected, topic), ws, db, seguridad)
         return
 
     guard.commit(msg.bus_id, msg.seq, msg.nonce)
+    if visto is not None:
+        visto(msg.bus_id, msg.seq, datetime.now(UTC))
     await ws.broadcast(
         LiveEnvelope(
             type="telemetry",
@@ -112,6 +123,8 @@ async def run_consumer(
     db: Database | None = None,
     alerts: AlertEngine | None = None,
     notificar: Callable[[AlertEvent], None] | None = None,
+    seguridad: Callable[[SecurityEvent], None] | None = None,
+    visto: Callable[[str, int, datetime], None] | None = None,
 ) -> None:
     tls = build_tls_context(s)
     backoff = 1
@@ -125,7 +138,9 @@ async def run_consumer(
                 backoff = 1
                 async for message in client.messages:
                     payload = message.payload if isinstance(message.payload, bytes) else b""
-                    await handle_message(message.topic.value, payload, s, guard, ws, db, alerts, notificar)
+                    await handle_message(
+                        message.topic.value, payload, s, guard, ws, db, alerts, notificar, seguridad, visto,
+                    )
         except aiomqtt.MqttError as exc:
             logger.warning("Conexión MQTT perdida (%s); reintento en %ss", exc, backoff)
             await asyncio.sleep(backoff)

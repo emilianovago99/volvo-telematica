@@ -10,7 +10,7 @@ import type { AlertEvent, VidaUtil } from "../types/telemetry";
 
 // ---------------------------------------------------------------- Componentes
 
-export type ComponenteId = Zona | "sensores";
+export type ComponenteId = Zona;
 
 export const COMPONENTES: { id: ComponenteId; label: string }[] = [
   { id: "clima", label: "Aire acondicionado" },
@@ -18,13 +18,14 @@ export const COMPONENTES: { id: ComponenteId; label: string }[] = [
   { id: "iluminacion", label: "Iluminación" },
   { id: "cabina", label: "Ambiente de cabina" },
   { id: "seguridad", label: "Equipo de seguridad" },
-  { id: "sensores", label: "Sensores (vida útil)" },
 ];
 export const componenteLabel = (id: ComponenteId) => COMPONENTES.find((c) => c.id === id)?.label ?? id;
 
-/** Componente al que pertenece un código de alerta (espejo de backend-api/app/alerts/rules.py). */
+/**
+ * Componente al que pertenece un código de alerta (espejo de backend-api/app/notifications/reportes.py).
+ * El desgaste de un sensor (vida útil) y la falta de señal no son fallas del componente: no cuentan.
+ */
 export function componenteDe(tipo: string): ComponenteId | undefined {
-  if (tipo.startsWith("vida_util_")) return "sensores";
   if (tipo.startsWith("ac_")) return "clima";
   if (tipo.startsWith("wc_")) return "sanitario";
   if (tipo.startsWith("luz_")) return "iluminacion";

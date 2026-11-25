@@ -69,7 +69,7 @@ async def callback(request: Request, state: str = "", code: str = "", error: str
         "volvo_login_state", path="/api/auth/callback", secure=True, httponly=True, samesite="lax",
     )
     response.set_cookie(
-        "volvo_session", token, max_age=auth.settings.session_lifetime_s,
+        "volvo_session", token, max_age=auth.settings.session_max_s,
         secure=True, httponly=True, samesite="lax", path="/",
     )
     response.headers["Cache-Control"] = "no-store"

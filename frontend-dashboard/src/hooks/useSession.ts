@@ -38,7 +38,7 @@ export type SessionStatus = "loading" | "signed-out" | "ready" | "error";
 /**
  * Por qué no hay sesión (solo con status "signed-out"):
  *  - inicial:  primera visita sin sesión → se va directo al formulario de Keycloak.
- *  - expirada: había sesión y el backend la dio por terminada (límite de 15 min o revocada).
+ *  - expirada: había sesión y el backend la dio por terminada (7 días sin uso, tope de 30 días, reinicio o revocada).
  *  - cerrada:  el usuario pulsó "Salir".
  */
 export type SignedOutReason = "inicial" | "expirada" | "cerrada";

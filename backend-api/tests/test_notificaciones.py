@@ -1,8 +1,10 @@
-"""Notificaciones push: política por rol, anti-spam, contenido mínimo, alcance y API de suscripción."""
+"""Notificaciones: política por rol y categoría, agrupación, ataques, correo (emergencia y posventa),
+unidades sin señal, reportes por correo y API de suscripción."""
 
+import asyncio
 import json
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import httpx
@@ -10,10 +12,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.contracts import AlertEvent
+from app.contracts import AlertEvent, SecurityEvent
 from app.db import push
 from app.main import app
-from app.notifications import policy
+from app.notifications import policy, reportes, senal
 from app.notifications.dispatcher import Despachador
 from app.security.auth import AuthService, Empresa, Principal, Session
 
@@ -52,22 +54,36 @@ def auth(tmp_path):
 
 # ------------------------------------------------------------------ política
 @pytest.mark.parametrize(
-    ("rol", "severidad", "recibe"),
+    ("rol", "tipo", "severidad", "modo"),
     [
-        ("tecnico", "critica", True), ("tecnico", "advertencia", False),
-        ("responsable", "critica", True), ("responsable", "advertencia", True),
-        ("responsable", "info", False),
-        ("chofer", "critica", False), ("chofer", "advertencia", False),  # va manejando
+        # Responsable: opera la flota.
+        ("responsable", "salida_emergencia_abierta", "critica", "inmediato"),
+        ("responsable", "extintor_sin_presion", "critica", "inmediato"),
+        ("responsable", "ac_temp_alta", "advertencia", "agrupado"),
+        ("responsable", "sin_senal", "advertencia", "agrupado"),
+        ("responsable", "sin_senal_prolongada", "advertencia", None),
+        ("responsable", "vida_util_rojo_ac_temp_c", "critica", "silencioso"),
+        ("responsable", "vida_util_ambar_ac_temp_c", "advertencia", None),  # solo correo de posventa
+        ("responsable", "cabina_humedad_alta", "info", None),
+        # Técnico: producto. Lo operativo no le llega al celular.
+        ("tecnico", "salida_emergencia_abierta", "critica", None),
+        ("tecnico", "ac_temp_alta", "advertencia", None),
+        ("tecnico", "vida_util_rojo_ac_temp_c", "critica", None),
+        ("tecnico", "sin_senal", "advertencia", None),
+        ("tecnico", "sin_senal_prolongada", "advertencia", "agrupado"),
+        # Chofer: va manejando.
+        ("chofer", "salida_emergencia_abierta", "critica", None),
     ],
 )
-def test_politica_por_rol(rol, severidad, recibe):
-    assert policy.recibe(rol, severidad) is recibe
+def test_politica_por_rol_y_categoria(rol, tipo, severidad, modo):
+    assert policy.modo(rol, alerta(tipo=tipo, severidad=severidad)) == modo
 
 
 def test_contenido_sin_valores_de_sensores():
     p = policy.payload(alerta(tipo="ac_temp_alta", severidad="advertencia",
                               mensaje="Aire acondicionado alto: 31.4 °C (máx. 28 °C)"))
     assert p["title"] == "Atención · VOLVO-9800-01"
+    assert p["severidad"] == "advertencia"
     assert p["body"] == "Aire acondicionado por encima del rango"
     assert not any(c.isdigit() for c in str(p["body"]))
     assert p["tag"] == "VOLVO-9800-01:ac_temp_alta"
@@ -97,10 +113,11 @@ def test_destinatarios_por_rol_y_alcance(auth):
     subs = [sus("tec", "tecnico"), sus("resp", "responsable"), sus("resp-omni", "responsable"),
             sus("chofer", "chofer")]
     nombres = lambda a: [s.sujeto for s in d.destinatarios(a, subs)]  # noqa: E731
-    assert nombres(alerta("VOLVO-9800-01", severidad="critica")) == ["tec", "resp"]
-    assert nombres(alerta("VOLVO-9800-03", severidad="critica")) == ["tec", "resp-omni"]
+    assert nombres(alerta("VOLVO-9800-01", severidad="critica")) == ["resp"]
+    assert nombres(alerta("VOLVO-9800-03", severidad="critica")) == ["resp-omni"]
     assert nombres(alerta("VOLVO-9800-02", tipo="ac_temp_alta", severidad="advertencia")) == ["resp"]
     assert nombres(alerta(severidad="info", tipo="cabina_humedad_alta")) == []
+    assert nombres(alerta("VOLVO-9800-03", tipo="sin_senal_prolongada", severidad="advertencia")) == ["tec"]
 
 
 def test_encolar_ignora_severidades_que_nadie_recibe(auth):
@@ -123,7 +140,7 @@ def notifier_falso(estados):
 
 
 async def test_notificar_envia_una_vez_y_limpia_vencidas(auth, monkeypatch):
-    subs = [sus("tec", "tecnico"), sus("resp", "responsable")]
+    subs = [sus("resp", "responsable", 0), sus("resp", "responsable", 1), sus("tec", "tecnico")]
     borradas = []
 
     async def todas(db):
@@ -138,9 +155,11 @@ async def test_notificar_envia_una_vez_y_limpia_vencidas(auth, monkeypatch):
     d = Despachador(SimpleNamespace(), auth, "http://notifier", cliente)
 
     assert await d.notificar(alerta()) == 1
+    # Emergencia: solo al responsable (los dos navegadores), no al técnico.
     assert [e["suscripcion"]["endpoint"] for e in enviados] == [subs[0].endpoint, subs[1].endpoint]
     assert enviados[0]["urgencia"] == "high"
     assert enviados[0]["datos"]["body"] == "Salida de emergencia abierta"
+    assert enviados[0]["datos"]["title"] == "Emergencia · VOLVO-9800-01"
     assert borradas == [subs[1].endpoint]  # el navegador la revocó (410)
     # Misma alerta otra vez (p. ej. la puerta abre y cierra): no se repite dentro del enfriamiento.
     assert await d.notificar(alerta()) == 0
@@ -150,7 +169,7 @@ async def test_notificar_envia_una_vez_y_limpia_vencidas(auth, monkeypatch):
 
 async def test_notifier_caido_no_rompe_el_despacho(auth, monkeypatch):
     async def todas(db):
-        return [sus("tec", "tecnico")]
+        return [sus("resp", "responsable")]
 
     def caido(request):
         raise httpx.ConnectError("sin red")
@@ -213,10 +232,12 @@ SUS_JSON = {
 
 
 def test_estado_por_rol(client):
-    assert as_(client, "chofer").get("/api/notificaciones").json() == {"aplica": False, "severidades": []}
+    assert as_(client, "chofer").get("/api/notificaciones").json() == {"aplica": False, "recibe": []}
     r = as_(client, "resp").get("/api/notificaciones").json()
-    assert r["aplica"] and r["clave_publica"] == "BPUB" and r["severidades"] == ["advertencia", "critica"]
-    assert as_(client, "tec").get("/api/notificaciones").json()["severidades"] == ["critica"]
+    assert r["aplica"] and r["clave_publica"] == "BPUB"
+    assert r["recibe"] == policy.DESCRIPCION["responsable"] and r["resumenes"] == ["diario"]
+    t = as_(client, "tec").get("/api/notificaciones").json()
+    assert t["recibe"] == policy.DESCRIPCION["tecnico"] and t["resumenes"] == ["diario", "semanal"]
     client.cookies.clear()
     assert client.get("/api/notificaciones").status_code == 401
 
@@ -253,12 +274,12 @@ def test_suscribir_rechazos(client, token, body, headers, estado):
 
 
 
-# ------------------------------------------------------------------ correo (solo críticas)
+# ------------------------------------------------------------------ correo (emergencias y posventa)
 def test_correo_minimo_sin_valores():
     a = alerta(tipo="extintor_sin_presion", mensaje="Extintor sin presión: reemplazar")
     a = a.model_copy(update={"creada_en": datetime(2026, 11, 24, 18, 5, tzinfo=UTC)})
     c = policy.correo(a, "https://telematica.example", "America/Mexico_City")
-    assert c["asunto"] == "Alerta crítica · VOLVO-9800-01 — Extintor sin presión"
+    assert c["asunto"] == "Emergencia · VOLVO-9800-01 — Extintor sin presión"
     assert "24/11/2026 12:05" in c["texto"]  # hora del centro de México
     assert "https://telematica.example/" in c["texto"]
 
@@ -279,20 +300,115 @@ def notifier_con_correo(estado_correo=202):
     return peticiones, httpx.AsyncClient(transport=httpx.MockTransport(handle))
 
 
-async def test_critica_tambien_va_por_correo_una_sola_vez(auth, monkeypatch):
+async def test_emergencia_va_por_correo_a_su_empresa_una_sola_vez(auth, monkeypatch):
     async def todas(db):
         return []
 
     monkeypatch.setattr(push, "todas", todas)
     peticiones, cliente = notifier_con_correo()
-    d = Despachador(SimpleNamespace(), auth, "http://notifier", cliente, correos=["a@example.com"])
+    d = Despachador(SimpleNamespace(), auth, "http://notifier", cliente, correos=["a@example.com"],
+                    correos_empresa={"omnibus": ["jefe@omnibus.example"]})
     await d.notificar(alerta())
     await d.notificar(alerta())  # repetida: enfriamiento
-    await d.notificar(alerta(bus="VOLVO-9800-02", tipo="ac_temp_alta", severidad="advertencia"))
+    await d.notificar(alerta(bus="VOLVO-9800-02", tipo="ac_temp_alta", severidad="advertencia"))  # sin correo
+    await d.notificar(alerta(bus="VOLVO-9800-03", tipo="extintor_sin_presion"))
     correos = [c for ruta, c in peticiones if ruta == "/correo"]
-    assert len(correos) == 1
-    assert correos[0]["para"] == ["a@example.com"]
-    assert correos[0]["asunto"].startswith("Alerta crítica · VOLVO-9800-01")
+    assert len(correos) == 2
+    assert correos[0]["para"] == ["a@example.com"]  # Tec Laguna no tiene lista propia: la general
+    assert correos[0]["asunto"].startswith("Emergencia · VOLVO-9800-01")
+    assert correos[1]["para"] == ["jefe@omnibus.example"]
+
+
+async def test_vida_util_correo_de_posventa_y_aviso_silencioso(auth, monkeypatch):
+    async def todas(db):
+        return [sus("resp", "responsable"), sus("tec", "tecnico")]
+
+    monkeypatch.setattr(push, "todas", todas)
+    peticiones, cliente = notifier_con_correo()
+    d = Despachador(SimpleNamespace(), auth, "http://notifier", cliente, correos=["a@example.com"],
+                    contacto_posventa="Centro de servicio de prueba")
+    ambar = alerta(tipo="vida_util_ambar_ac_temp_c", severidad="advertencia",
+                   mensaje="Temperatura del A/C (DS18B20) al 84 % de su vida útil")
+    ambar = ambar.model_copy(update={"valor": 84})
+    rojo = alerta(bus="VOLVO-9800-02", tipo="vida_util_rojo_wc_nivel_pct",
+                  mensaje="Nivel del sanitario (HC-SR04) al 91 %").model_copy(update={"valor": 91})
+    assert await d.notificar(ambar) == 0  # 80 %: solo correo
+    assert await d.notificar(rojo) == 1   # 90 %: aviso al responsable, no al técnico
+    correos = [c for ruta, c in peticiones if ruta == "/correo"]
+    assert [c["asunto"] for c in correos] == [
+        "Mantenimiento próximo · VOLVO-9800-01 — sensor de temperatura del A/C",
+        "Cambio prioritario · VOLVO-9800-02 — sensor de nivel del sanitario",
+    ]
+    assert "Centro de servicio de prueba" in correos[1]["texto"]
+    assert "Refacción: sensor HC-SR04" in correos[1]["texto"]
+    aviso = next(c for ruta, c in peticiones if ruta == "/enviar")
+    assert aviso["datos"]["title"] == "Mantenimiento · VOLVO-9800-02"
+    assert aviso["datos"]["severidad"] == "info" and aviso["urgencia"] == "low"
+
+
+# ------------------------------------------------------------------ agrupación y ataques
+async def test_operacion_se_agrupa_por_usuario(auth, monkeypatch):
+    subs = [sus("resp", "responsable")]
+
+    async def todas(db):
+        return subs
+
+    async def de_usuario(db, sujeto):
+        return [s for s in subs if s.sujeto == sujeto]
+
+    monkeypatch.setattr(push, "todas", todas)
+    monkeypatch.setattr(push, "de_usuario", de_usuario)
+    enviados, cliente = notifier_falso([])
+    d = Despachador(SimpleNamespace(), auth, "http://notifier", cliente, ventana_s=0.05)
+    # El primero sale al instante; los siguientes esperan a la ventana.
+    assert await d.notificar(alerta(tipo="ac_temp_alta", severidad="advertencia")) == 1
+    assert await d.notificar(alerta(bus="VOLVO-9800-02", tipo="wc_agua_baja", severidad="advertencia")) == 0
+    co2 = alerta(bus="VOLVO-9800-02", tipo="cabina_co2_alto", severidad="advertencia")
+    assert await d.notificar(co2) == 0
+    # La emergencia no espera a la ventana.
+    assert await d.notificar(alerta(bus="VOLVO-9800-02", tipo="salida_emergencia_abierta")) == 1
+    await asyncio.sleep(0.12)
+    titulos = [e["datos"]["title"] for e in enviados]
+    assert titulos == ["Atención · VOLVO-9800-01", "Emergencia · VOLVO-9800-02", "1 unidad requiere atención"]
+    assert "VOLVO-9800-02: Agua del lavabo baja" in enviados[-1]["datos"]["body"]
+    await d.cerrar()
+
+
+async def test_ataques_primero_al_instante_luego_resumen(auth, monkeypatch):
+    async def todas(db):
+        return [sus("tec", "tecnico"), sus("resp", "responsable")]
+
+    monkeypatch.setattr(push, "todas", todas)
+    enviados, cliente = notifier_falso([])
+    d = Despachador(SimpleNamespace(), auth, "http://notifier", cliente, ataques_s=0.05)
+    evento = SecurityEvent(tipo="firma_invalida", severidad="critica", bus_id="<script>",
+                           ocurrido_en=datetime.now(UTC))
+    assert await d.notificar_ataque(evento) == 1  # solo técnicos
+    assert await d.notificar_ataque(evento) == 0
+    assert await d.notificar_ataque(evento) == 0
+    await asyncio.sleep(0.12)
+    assert [e["datos"]["title"] for e in enviados] == ["Ataque bloqueado", "Ataques bloqueados"]
+    assert "<script>" not in json.dumps(enviados)  # nunca datos del atacante en el aviso
+    assert enviados[1]["datos"]["body"].startswith("2 mensajes rechazados")
+    await d.cerrar()
+
+
+# ------------------------------------------------------------------ sin señal
+def test_vigilante_sin_senal():
+    v = senal.VigilanteSenal()
+    t0 = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
+    v.visto("B1", 7, t0)
+    assert v.revisar(t0 + timedelta(minutes=14)) == []
+    a = v.revisar(t0 + timedelta(minutes=16))
+    assert [(x.tipo, x.seq) for x in a] == [("sin_senal", 7)]
+    assert v.revisar(t0 + timedelta(minutes=30)) == []  # una vez por corte
+    assert [x.tipo for x in v.revisar(t0 + timedelta(minutes=61))] == ["sin_senal_prolongada"]
+    v.visto("B1", 8, t0 + timedelta(minutes=62))  # vuelve la señal: se re-arma
+    assert [x.tipo for x in v.revisar(t0 + timedelta(minutes=80))] == ["sin_senal"]
+    # Al arrancar, un corte viejo no se vuelve a avisar.
+    v2 = senal.VigilanteSenal()
+    v2.sembrar("B2", 3, t0, t0 + timedelta(hours=5))
+    assert v2.revisar(t0 + timedelta(hours=6)) == []
 
 
 def test_encolar_critica_con_correo_aunque_nadie_tenga_push(auth):
@@ -305,8 +421,8 @@ def test_correo_prueba_solo_tecnico_y_configurado(client):
     d = app.state.notificaciones
     peticiones, d.cliente = notifier_con_correo()
     d.correos = ["a@example.com"]
-    assert as_(client, "tec").get("/api/notificaciones").json()["correo"] is True
-    assert "correo" not in as_(client, "resp").get("/api/notificaciones").json()
+    assert as_(client, "tec").get("/api/notificaciones").json()["correo_prueba"] is True
+    assert as_(client, "resp").get("/api/notificaciones").json()["correo_prueba"] is False
     assert as_(client, "resp").post("/api/notificaciones/correo-prueba", headers=ORIGIN).status_code == 403
     assert as_(client, "tec").post("/api/notificaciones/correo-prueba",
                                    headers={"origin": "https://evil.example"}).status_code == 403
@@ -314,3 +430,106 @@ def test_correo_prueba_solo_tecnico_y_configurado(client):
     assert r.json() == {"enviados": 1}
     d.correos = []
     assert as_(client, "tec").post("/api/notificaciones/correo-prueba", headers=ORIGIN).status_code == 503
+
+
+# ------------------------------------------------------------------ reportes por correo
+AHORA = datetime(2026, 11, 25, 15, 0, tzinfo=UTC)
+
+
+def _a(bus, tipo, horas, severidad="advertencia"):
+    return AlertEvent(bus_id=bus, seq=1, tipo=tipo, severidad=severidad, mensaje=tipo,
+                      creada_en=AHORA - timedelta(hours=horas))
+
+
+def test_metricas_normalizadas_y_hallazgos():
+    modelos = {"B1": "9800-dd", "B2": "9800-dd", "B3": "9800-4x2", "B4": "9800-4x2", "B5": "9800-4x2"}
+    alertas = [_a("B1", "ac_temp_alta", 2), _a("B2", "ac_temp_alta", 5), _a("B1", "ac_temp_alta", 30),
+               _a("B3", "wc_agua_baja", 3), _a("B1", "sin_senal", 1),  # sin señal no es un componente
+               _a("B1", "ac_temp_alta", 24 * 9)]  # semana anterior
+    m = reportes.metricas_por_modelo(modelos, alertas, AHORA, 7)
+    dd = next(x for x in m if x.modelo == "9800-dd")
+    assert m[0] is dd and dd.alertas == 3 and dd.por_unidad_dia == pytest.approx(3 / 2 / 7)
+    assert dd.previo == pytest.approx(1 / 2 / 7) and dd.peor == "clima"
+    empresa_de = {"B1": "Tec", "B2": "Omni", "B3": "Tec", "B4": "Omni", "B5": "Omni"}
+    h = reportes.hallazgos(m, empresa_de, [{"estado": "rojo"}], sin_senal=1, bloqueados=0, dias=7)
+    assert any("9800 DD: aire acondicionado con alertas en 2 de 2 unidades (100 %)" in x
+               and "todos los clientes" in x for x in h)
+    assert any("más alertas por unidad" in x for x in h)
+    assert any(x.startswith("Vida útil: 1 sensor al 90 %") for x in h)
+
+
+def test_csv_escapa_formulas():
+    assert reportes.csv([["=1+1", "ok"]]) == '"\'=1+1","ok"'
+
+
+@pytest.fixture
+def datos_falsos(monkeypatch):
+    from app.db import repository
+
+    async def list_buses(db, buses):
+        def ultima(b):
+            return AHORA - timedelta(minutes=90 if b == "VOLVO-9800-02" else 2)
+        return [{"bus_id": b, "modelo": "9800-dd", "ultima": ultima(b)} for b in buses]
+
+    async def recent_alerts(db, buses, desde, limite):
+        filas = [_a("VOLVO-9800-01", "salida_emergencia_abierta", 1, "critica"),
+                 _a("VOLVO-9800-01", "ac_temp_alta", 2)]
+        return [{**a.model_dump()} for a in filas if a.bus_id in buses]
+
+    async def vida_util(db, buses):
+        return [{"id": 1, "bus_id": "VOLVO-9800-01", "sensor": "ac_temp_c", "modelo": "DS18B20",
+                 "unidad": "horas", "vida_nominal": 25_000, "uso_inicial": 22_650, "uso_medido": 0,
+                 "dias_ventana": 7, "uso_ventana": 168, "instalado_en": AHORA, "avisos": []}]
+
+    async def security_stats(db, desde):
+        return {"aceptados": 1000, "bloqueados": 4}
+
+    async def recent_security_events(db, desde, limite):
+        return [{"tipo": "firma_invalida"}] * 3 + [{"tipo": "replay_seq"}]
+
+    for nombre, f in [("list_buses", list_buses), ("recent_alerts", recent_alerts), ("vida_util", vida_util),
+                      ("security_stats", security_stats), ("recent_security_events", recent_security_events)]:
+        monkeypatch.setattr(repository, nombre, f)
+
+
+async def test_resumen_diario_responsable(datos_falsos):
+    r = await reportes.resumen_diario(object(), TEC, "https://x", "America/Mexico_City", "Posventa demo",
+                                      ahora=AHORA)
+    assert "Resumen diario · Tec Laguna" in r.texto
+    assert "sin señal: 1 (VOLVO-9800-02)" in r.texto
+    assert "emergencias: 1" in r.texto
+    assert "CAMBIAR YA · VOLVO-9800-01 · sensor de temperatura del A/C (DS18B20) al 91 %" in r.texto
+    assert "Contacto de posventa: Posventa demo" in r.texto
+    assert r.adjuntos[0]["nombre"] == "alertas-24h-tec-laguna.csv"
+    assert "salida_emergencia_abierta" in r.adjuntos[0]["contenido"]
+
+
+async def test_reporte_semanal_tecnico(datos_falsos, auth):
+    r = await reportes.reporte_semanal(object(), auth, "https://x", "America/Mexico_City", ahora=AHORA)
+    assert "CONFIABILIDAD POR MODELO" in r.texto and "9800 DD: 3 unidades" in r.texto
+    assert "sensores (vida útil)" not in r.texto  # el desgaste no cuenta como falla del modelo
+    assert "mensajes rechazados: 4" in r.texto and "firma inválida: 3" in r.texto
+    assert "Temperatura del A/C (DS18B20): 1 instalado ·" in r.texto
+    nombres = [a["nombre"].split("-2")[0] for a in r.adjuntos]
+    assert nombres == ["reporte-modelos", "plan-reemplazos", "alertas-7d"]
+
+
+def test_api_resumen_permisos_y_envio(client, datos_falsos):
+    r = as_(client, "resp").get("/api/notificaciones/resumen?tipo=diario")
+    assert r.status_code == 200 and r.json()["asunto"].startswith("Resumen diario · Tec Laguna")
+    assert as_(client, "resp").get("/api/notificaciones/resumen?tipo=semanal").status_code == 403
+    assert as_(client, "resp").get("/api/notificaciones/resumen?empresa=omnibus").status_code == 404  # ajena
+    assert as_(client, "tec").get("/api/notificaciones/resumen?tipo=semanal").status_code == 200
+    assert as_(client, "chofer").get("/api/notificaciones/resumen").status_code == 403
+    # Enviar: sin destinatarios → 503; con correo configurado → a la lista de la empresa.
+    assert as_(client, "resp").post("/api/notificaciones/resumen", json={"tipo": "diario"},
+                                    headers=ORIGIN).status_code == 503
+    d = app.state.notificaciones
+    peticiones, d.cliente = notifier_con_correo()
+    d.correos_empresa = {"tec-laguna": ["jefe@tec.example"]}
+    r = as_(client, "resp").post("/api/notificaciones/resumen", json={"tipo": "diario"}, headers=ORIGIN)
+    assert r.json() == {"enviados": 1}
+    correo = next(c for ruta, c in peticiones if ruta == "/correo" and c)
+    assert correo["para"] == ["jefe@tec.example"] and correo["adjuntos"][0]["nombre"].endswith(".csv")
+    assert as_(client, "resp").post("/api/notificaciones/resumen", json={"tipo": "diario"},
+                                    headers={"origin": "https://evil.example"}).status_code == 403

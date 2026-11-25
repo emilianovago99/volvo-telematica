@@ -152,7 +152,9 @@ lecturas de sensores siempre son visibles. Valores por defecto y catálogo:
 Histórico, Estadísticas ni Conectividad.
 
 Deberías ver **En línea** en la barra superior y la tarjeta del vehículo actualizándose para una unidad autorizada.
-La sesión local dura como máximo 15 minutos. Cerrar sesión elimina la sesión de la aplicación; no cierra la
+La sesión se renueva con el uso: mientras el dashboard esté abierto no se cierra; vence tras 7 días sin usarse
+(`APP_SESSION_INACTIVIDAD_S`) y, en todo caso, a los 30 días de haber entrado (`APP_SESSION_MAX_S`). Las sesiones
+viven en la memoria del backend: reiniciarlo o redesplegarlo pide entrar de nuevo. Cerrar sesión elimina la sesión de la aplicación; no cierra la
 sesión SSO de Keycloak, pero el siguiente acceso vuelve a pedir credenciales.
 
 **Solo demo:** no hay MFA, federación empresarial, revocación inmediata ni persistencia compartida de sesiones.

@@ -1,4 +1,6 @@
-import type { usePushNotificaciones } from "../hooks/usePushNotificaciones";
+import { useState } from "react";
+import type { TipoResumen, usePushNotificaciones } from "../hooks/usePushNotificaciones";
+import { ReporteDialog } from "./ReporteDialog";
 
 /**
  * Pie del panel de notificaciones: activar avisos del sistema en ESTE navegador (llegan aunque el dashboard
@@ -6,16 +8,16 @@ import type { usePushNotificaciones } from "../hooks/usePushNotificaciones";
  * El estado (`push`) vive en la barra superior para consultarse al cargar, no solo al abrir el panel.
  */
 export function PushAjustes({ push }: { push: ReturnType<typeof usePushNotificaciones> }) {
-  const { estado, severidades, ocupado, error, aviso: confirmacion, correo, activar, desactivar, probar, probarCorreo } =
-    push;
+  const {
+    estado, recibe, resumenes, ocupado, error, aviso: confirmacion, correo, correoPrueba, activar, desactivar, probar,
+    probarCorreo,
+  } = push;
+  const [reporte, setReporte] = useState<TipoResumen>();
 
   if (estado === "no_aplica" || estado === "cargando") return null;
 
   const activo = estado === "activo";
   const alternable = estado === "activo" || estado === "inactivo";
-  const que = severidades.includes("advertencia")
-    ? "Alertas críticas y advertencias de tus unidades"
-    : "Alertas críticas de todas las unidades";
 
   const aviso: Partial<Record<typeof estado, string>> = {
     sin_soporte:
@@ -31,9 +33,12 @@ export function PushAjustes({ push }: { push: ReturnType<typeof usePushNotificac
           <p id="push-titulo" className="text-sm font-medium text-ink">
             Avisos en este dispositivo
           </p>
-          <p id="push-desc" className="mt-0.5 text-xs text-muted">
-            {que}, aunque tengas el dashboard cerrado.
-          </p>
+          <p id="push-desc" className="mt-0.5 text-xs text-muted">Llegan aunque tengas el dashboard cerrado:</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-muted">
+            {recibe.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
         </div>
         {alternable && (
           <button
@@ -61,7 +66,7 @@ export function PushAjustes({ push }: { push: ReturnType<typeof usePushNotificac
         )}
       </div>
 
-      {(activo || correo) && (
+      {(activo || correoPrueba) && (
         <div className="mt-1.5 flex flex-wrap gap-x-4">
           {activo && (
             <button
@@ -71,7 +76,7 @@ export function PushAjustes({ push }: { push: ReturnType<typeof usePushNotificac
               Enviar una prueba
             </button>
           )}
-          {correo && (
+          {correoPrueba && (
             <button
               onClick={() => void probarCorreo()}
               className="-mx-1 min-h-8 rounded px-1 text-xs font-medium text-accent hover:underline"
@@ -87,6 +92,29 @@ export function PushAjustes({ push }: { push: ReturnType<typeof usePushNotificac
         </p>
       )}
       {aviso[estado] && <p className="mt-2 text-xs text-muted">{aviso[estado]}</p>}
+
+      {resumenes.length > 0 && (
+        <div className="mt-3 border-t border-line pt-3">
+          <p className="text-sm font-medium text-ink">Reportes por correo</p>
+          <p className="mt-0.5 text-xs text-muted">
+            {resumenes.includes("semanal")
+              ? "Resumen diario por empresa y reporte semanal de confiabilidad, con los datos en CSV."
+              : "Cada mañana: estado de tus unidades, alertas del día y mantenimiento próximo."}
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-x-4">
+            {resumenes.map((t) => (
+              <button
+                key={t}
+                onClick={() => setReporte(t)}
+                className="-mx-1 min-h-8 rounded px-1 text-xs font-medium text-accent hover:underline"
+              >
+                {t === "diario" ? "Ver resumen diario" : "Ver reporte semanal"}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {reporte && <ReporteDialog tipo={reporte} correo={correo} onClose={() => setReporte(undefined)} />}
       {error && (
         <p role="alert" className="mt-2 text-xs font-medium text-bad">
           {error}

@@ -6,7 +6,7 @@ import json
 import logging
 import secrets
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlencode
@@ -59,6 +59,7 @@ class Principal:
 class Session:
     principal: Principal
     expires_at: float
+    iniciada_en: float = field(default_factory=time.time)
 
 
 @dataclass(frozen=True)
@@ -226,14 +227,29 @@ class AuthService:
         buses = frozenset(bus for empresa in empresas for bus in empresa.buses)
         principal = Principal(subject, username, role, buses, empresas)
         token = secrets.token_urlsafe(32)
-        expires_at = min(time.time() + self.settings.session_lifetime_s, float(claims["exp"]))
-        self.sessions[token] = Session(principal, expires_at)
+        # La sesión de la app es independiente del token de Keycloak: el id_token solo sirve para verificar la
+        # identidad al entrar (dura minutos). Desde aquí, la sesión se renueva con el uso (ver `session`).
+        ahora = time.time()
+        self.sessions[token] = Session(principal, ahora + self.settings.session_inactividad_s, ahora)
         logger.info("Sesión iniciada para subject=%s rol=%s", subject, principal.role)
         return token
 
     def session(self, token: str | None) -> Session | None:
+        """Sesión vigente; cada uso la renueva (expiración por inactividad) hasta el tope `session_max_s`.
+
+        El dashboard consulta /api/auth/me cada 15 s, así que mientras esté abierto la sesión no vence.
+        """
         self._prune()
-        return self.sessions.get(token) if token else None
+        actual = self.sessions.get(token) if token else None
+        if actual is None or token is None:
+            return None
+        now = time.time()
+        s = self.settings
+        nueva = min(now + s.session_inactividad_s, actual.iniciada_en + s.session_max_s)
+        if nueva > actual.expires_at:
+            actual = replace(actual, expires_at=nueva)
+            self.sessions[token] = actual
+        return actual
 
     def logout(self, token: str | None) -> None:
         if token:

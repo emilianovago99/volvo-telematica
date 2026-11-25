@@ -215,7 +215,12 @@ export function AlertToasts({
             className="min-w-0 flex-1 text-left"
           >
             <span className="block text-sm font-medium text-ink">{a.mensaje}</span>
-            <UnidadLinea bus={a.bus_id} empresa={empresaDe?.(a.bus_id)} sufijo=" · ver unidad" />
+            {a.bus_id ? (
+              <UnidadLinea bus={a.bus_id} empresa={empresaDe?.(a.bus_id)} sufijo=" · ver unidad" />
+            ) : (
+              // Aviso sin unidad (ataque bloqueado): la unidad que trae el mensaje no es confiable.
+              <span className="mt-1 block text-xs text-accent">Ciberseguridad · ver detalle</span>
+            )}
           </button>
           <button
             onClick={() => setToasts((t) => t.filter((x) => alertKey(x) !== alertKey(a)))}

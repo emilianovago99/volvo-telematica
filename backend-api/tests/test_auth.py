@@ -241,3 +241,23 @@ def test_http_and_websocket_reject_unauthorized(auth, monkeypatch):
         pass
     assert client.post("/api/auth/logout", headers={"origin": "https://localhost"}).status_code == 204
     assert client.get("/api/auth/me").status_code == 401
+
+
+def test_sesion_se_renueva_con_el_uso_hasta_el_tope(tmp_path, monkeypatch):
+    path = tmp_path / "assignments.json"
+    path.write_text(json.dumps({"empresas": {}, "usuarios": {}}), encoding="utf-8")
+    auth = AuthService(Settings(assignments_file=path, session_inactividad_s=100, session_max_s=250))
+    reloj = [1000.0]
+    monkeypatch.setattr("app.security.auth.time.time", lambda: reloj[0])
+    p = Principal("user-1", "demo", "chofer", frozenset({"VOLVO-9800-01"}))
+    auth.sessions["t"] = Session(p, 1100.0, 1000.0)
+    for _ in range(3):  # se usa cada 80 s: nunca vence por inactividad
+        reloj[0] += 80
+        assert auth.session("t") is not None
+    assert auth.sessions["t"].expires_at == 1250.0  # tope: 250 s desde que entró
+    reloj[0] = 1251
+    assert auth.session("t") is None
+    # Sin usarla, vence por inactividad.
+    auth.sessions["u"] = Session(p, 1351.0, 1251.0)
+    reloj[0] = 1352
+    assert auth.session("u") is None

@@ -8,7 +8,9 @@ Es el único componente con salida a internet para notificaciones. Solo lo alcan
   POST /enviar          → cifra (aes128gcm) y entrega una notificación a una suscripción.
                           202 entregada · 410 suscripción vencida (borrarla) · 422/502 error.
   GET  /correo          → si el envío de correo está configurado.
-  POST /correo          → envía un correo de texto por SMTP (STARTTLS). 503 si no hay SMTP configurado.
+  POST /correo          → envía un correo de texto por SMTP (STARTTLS), con CSV adjuntos opcionales
+                          (reportes).
+                          503 si no hay SMTP configurado.
 
 Correo (opcional, apagado por defecto): NOTIFIER_SMTP_HOST, NOTIFIER_SMTP_PORT (587), NOTIFIER_SMTP_USER,
 NOTIFIER_SMTP_FROM y la contraseña en el archivo NOTIFIER_SMTP_PASSWORD_FILE (secrets/notifier/smtp_password).
@@ -60,6 +62,7 @@ SMTP_PASSWORD_FILE = Path(
     os.environ.get("NOTIFIER_SMTP_PASSWORD_FILE", "/run/secrets/notifier/smtp_password"),
 )
 CORREO_RE = r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$"
+MAX_ADJUNTO = 2_000_000  # caracteres por CSV adjunto
 
 
 def endpoint_permitido(endpoint: str) -> bool:
@@ -117,11 +120,19 @@ def smtp_configurado() -> bool:
     return bool(SMTP_HOST and SMTP_USER and SMTP_FROM and smtp_password())
 
 
+class Adjunto(BaseModel):
+    """Solo CSV con nombre simple: el contenido es texto generado por el backend (reportes)."""
+    model_config = ConfigDict(extra="forbid")
+    nombre: str = Field(pattern=r"^[A-Za-z0-9._\-]{1,80}\.csv$")
+    contenido: str = Field(max_length=MAX_ADJUNTO)
+
+
 class Correo(BaseModel):
     model_config = ConfigDict(extra="forbid")
     para: list[str] = Field(min_length=1, max_length=10)
-    asunto: str = Field(min_length=1, max_length=150)
-    texto: str = Field(min_length=1, max_length=5000)
+    asunto: str = Field(min_length=1, max_length=200)
+    texto: str = Field(min_length=1, max_length=20_000)
+    adjuntos: list[Adjunto] = Field(default_factory=list, max_length=5)
 
 
 def _enviar_correo(c: Correo) -> None:
@@ -130,6 +141,9 @@ def _enviar_correo(c: Correo) -> None:
     msg["To"] = ", ".join(c.para)
     msg["Subject"] = " ".join(c.asunto.split())  # sin saltos de línea: evita inyección de cabeceras
     msg.set_content(c.texto)
+    for a in c.adjuntos:
+        # utf-8-sig: Excel reconoce los acentos.
+        msg.add_attachment(a.contenido.encode("utf-8-sig"), maintype="text", subtype="csv", filename=a.nombre)
     with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as smtp:
         smtp.starttls(context=ssl.create_default_context())
         smtp.login(SMTP_USER, smtp_password() or "")

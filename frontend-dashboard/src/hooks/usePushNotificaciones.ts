@@ -16,10 +16,17 @@ interface Config {
   aplica: boolean;
   disponible?: boolean;
   clave_publica?: string;
-  severidades: string[];
-  /** Solo técnico: el correo de alertas críticas está configurado en el servidor. */
+  /** Qué avisos recibe este rol (texto para mostrar; lo decide el backend por rol y categoría). */
+  recibe: string[];
+  /** Reportes por correo que puede ver o enviar ("diario", "semanal"). */
+  resumenes?: TipoResumen[];
+  /** El servidor tiene el correo configurado (se pueden enviar reportes). */
   correo?: boolean;
+  /** Solo técnico: puede probar el correo general de alertas. */
+  correo_prueba?: boolean;
 }
+
+export type TipoResumen = "diario" | "semanal";
 
 const soportado = () =>
   typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -45,7 +52,9 @@ async function registrarEnBackend(sus: PushSubscription): Promise<void> {
 
 export function usePushNotificaciones(habilitado: boolean) {
   const [estado, setEstado] = useState<PushEstado>("cargando");
-  const [severidades, setSeveridades] = useState<string[]>([]);
+  const [recibe, setRecibe] = useState<string[]>([]);
+  const [resumenes, setResumenes] = useState<TipoResumen[]>([]);
+  const [correoPrueba, setCorreoPrueba] = useState(false);
   const [clave, setClave] = useState<string>();
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string>();
@@ -64,8 +73,10 @@ export function usePushNotificaciones(habilitado: boolean) {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const cfg: Config = await r.json();
         if (!activo) return;
-        setSeveridades(cfg.severidades);
+        setRecibe(cfg.recibe ?? []);
+        setResumenes(cfg.resumenes ?? []);
         setCorreo(Boolean(cfg.correo));
+        setCorreoPrueba(Boolean(cfg.correo_prueba));
         if (!cfg.aplica) return setEstado("no_aplica");
         if (!soportado()) return setEstado("sin_soporte");
         if (!cfg.disponible || !cfg.clave_publica) return setEstado("no_disponible");
@@ -160,5 +171,7 @@ export function usePushNotificaciones(habilitado: boolean) {
     }
   }, []);
 
-  return { estado, severidades, ocupado, error, aviso, correo, activar, desactivar, probar, probarCorreo };
+  return {
+    estado, recibe, resumenes, ocupado, error, aviso, correo, correoPrueba, activar, desactivar, probar, probarCorreo,
+  };
 }

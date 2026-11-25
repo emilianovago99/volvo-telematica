@@ -82,6 +82,15 @@ async def load_last_seq_per_bus(db: Database) -> dict[str, int]:
 # ---------------------------------------------------------------- Lecturas para la API REST
 
 
+async def ultima_recepcion_por_bus(db: Database) -> list[dict[str, Any]]:
+    """Última lectura recibida de cada unidad (siembra del vigilante de señal al arrancar)."""
+    rows = await db.reader.fetch(
+        "SELECT bus_id, max(seq) AS seq, max(ts_recepcion) AS ultima "
+        "FROM telematica.telemetria GROUP BY bus_id"
+    )
+    return [dict(r) for r in rows]
+
+
 async def list_buses(db: Database, bus_ids: Iterable[str]) -> list[dict[str, Any]]:
     rows = await db.reader.fetch(
         """

@@ -5,6 +5,7 @@ import contextlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 import asyncpg
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -20,6 +21,7 @@ from app.db import repository
 from app.db.audit import AuditEvent, insert_audit
 from app.db.pool import Database
 from app.mqtt.consumer import run_consumer
+from app.notifications import reportes, senal
 from app.notifications.dispatcher import Despachador
 from app.security.auth import AuthService
 from app.security.replay import ReplayGuard
@@ -45,11 +47,37 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     app.state.notificaciones = Despachador(
         app.state.db, app.state.auth, settings.notifier_url, correos=settings.correos_alertas,
+        correos_empresa=settings.correos_por_empresa, contacto_posventa=settings.contacto_posventa,
     )
     despacho = asyncio.create_task(app.state.notificaciones.correr(), name="notificaciones")
+
+    # Unidades sin señal: se siembra con la última recepción para no re-avisar cortes viejos tras un reinicio.
+    app.state.senal = senal.VigilanteSenal()
+    if app.state.db is not None:
+        try:
+            ahora = datetime.now(UTC)
+            for fila in await repository.ultima_recepcion_por_bus(app.state.db):
+                app.state.senal.sembrar(fila["bus_id"], int(fila["seq"]), fila["ultima"], ahora)
+        except (OSError, asyncpg.PostgresError) as exc:
+            logging.getLogger(__name__).warning(
+                "No se pudo sembrar el vigilante de señal (%s)", type(exc).__name__,
+            )
+    vigilancia_senal = asyncio.create_task(
+        senal.vigilar(
+            app.state.senal, app.state.db, app.state.ws, notificar=app.state.notificaciones.encolar,
+        ),
+        name="sin-senal",
+    )
+    # Reportes por correo (resumen diario al responsable, semanal al técnico).
+    programados = asyncio.create_task(
+        reportes.programar(app.state.notificaciones, app.state.db, app.state.auth), name="reportes",
+    ) if app.state.db is not None else None
+
     consumer = asyncio.create_task(
         run_consumer(settings, app.state.replay_guard, app.state.ws, app.state.db, app.state.alerts,
-                     notificar=app.state.notificaciones.encolar),
+                     notificar=app.state.notificaciones.encolar,
+                     seguridad=app.state.notificaciones.encolar_seguridad,
+                     visto=app.state.senal.visto),
         name="mqtt-consumer",
     )
     # Vida útil de sensores: avisos a Posventa al cruzar el 80 % y el 90 % (app/vida_util.py).
@@ -60,7 +88,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        for tarea in (consumer, despacho, *([vigilancia] if vigilancia else [])):
+        for tarea in (consumer, despacho, vigilancia_senal, *(t for t in (vigilancia, programados) if t)):
             tarea.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await tarea

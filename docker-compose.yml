@@ -87,8 +87,13 @@ services:
       APP_PUBLIC_ORIGIN: https://${PUBLIC_HOST:-localhost}
       APP_OIDC_ISSUER: https://${PUBLIC_HOST:-localhost}/identity/realms/volvo-demo
       APP_LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      # Alertas críticas por correo (docs/notificaciones.md): direcciones reales, solo en el .env del servidor.
+      # Correo (docs/notificaciones.md): direcciones reales, solo en el .env del servidor.
       APP_CORREO_ALERTAS: ${CORREO_ALERTAS:-}
+      APP_CORREO_EMPRESAS: ${CORREO_EMPRESAS:-}
+      APP_CORREO_TECNICOS: ${CORREO_TECNICOS:-}
+      APP_CONTACTO_POSVENTA: ${CONTACTO_POSVENTA:-tu distribuidor autorizado de Volvo Buses}
+      APP_RESUMEN_DIARIO_HORA: ${RESUMEN_DIARIO_HORA:-7}
+      APP_RESUMEN_SEMANAL_HORA: ${RESUMEN_SEMANAL_HORA:-8}
       APP_ZONA_HORARIA: ${TZ:-America/Mexico_City}
       TZ: ${TZ:-UTC}
     volumes:

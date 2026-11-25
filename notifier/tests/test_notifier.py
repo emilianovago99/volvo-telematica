@@ -139,6 +139,23 @@ def test_correo_se_envia_con_starttls(client, smtp):
     assert msg["To"] == "alguien@example.com" and msg["Subject"] == CORREO["asunto"]
 
 
+def test_correo_con_csv_adjunto(client, smtp):
+    adjunto_in = {"nombre": "reporte-modelos.csv", "contenido": "modelo,unidades\r\n9800 DD,2"}
+    con = {**CORREO, "adjuntos": [adjunto_in]}
+    assert client.post("/correo", json=con).status_code == 202
+    msg = smtp.enviados[0][3]
+    adjunto = next(msg.iter_attachments())
+    assert adjunto.get_filename() == "reporte-modelos.csv" and adjunto.get_content_type() == "text/csv"
+    assert adjunto.get_payload(decode=True).startswith(b"\xef\xbb\xbfmodelo")  # BOM: Excel lee acentos
+
+
+@pytest.mark.parametrize("nombre", ["../etc/passwd.csv", "reporte.exe", "a b.csv", "x.csv\r\nBcc: y"])
+def test_correo_rechaza_adjuntos_peligrosos(client, smtp, nombre):
+    con = {**CORREO, "adjuntos": [{"nombre": nombre, "contenido": "x"}]}
+    assert client.post("/correo", json=con).status_code == 422
+    assert smtp.enviados == []
+
+
 def test_correo_sin_inyeccion_de_cabeceras(client, smtp):
     malo = {**CORREO, "asunto": "Hola\r\nBcc: espia@example.com"}
     assert client.post("/correo", json=malo).status_code == 202

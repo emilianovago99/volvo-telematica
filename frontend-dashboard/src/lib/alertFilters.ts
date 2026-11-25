@@ -98,6 +98,7 @@ const TIPO_LABEL: Record<string, string> = {
   wc_agua_baja: "Agua lavabo baja",
   extintor_sin_presion: "Extintor sin presión",
   salida_emergencia_abierta: "Salida de emergencia abierta",
+  sin_senal: "Sin señal",
   // Vida útil (backend-api/app/vida_util.py): aviso preventivo y cambio prioritario.
   vida_util_ambar_ac_temp_c: "Vida útil · sensor A/C",
   vida_util_ambar_wc_nivel_pct: "Vida útil · sensor nivel WC",
@@ -135,3 +136,22 @@ export function descargar(nombre: string, contenido: string, tipo = "text/csv;ch
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+// ---------------------------------------------------------------- Avisos por rol
+
+/**
+ * Categoría de una alerta y si se le avisa a cada rol en pantalla (ventana emergente).
+ * Espejo de backend-api/app/notifications/policy.py (categoria / modo): mantener sincronizados.
+ */
+export type CategoriaAlerta = "seguridad" | "operacion" | "senal" | "mantenimiento" | "info";
+
+export function categoriaAlerta(a: Pick<AlertEvent, "tipo" | "severidad">): CategoriaAlerta {
+  if (a.tipo.startsWith("extintor_") || a.tipo.startsWith("salida_emergencia")) return "seguridad";
+  if (a.tipo.startsWith("vida_util_")) return "mantenimiento";
+  if (a.tipo.startsWith("sin_senal")) return "senal";
+  return a.severidad === "info" ? "info" : "operacion";
+}
+
+/** Responsable: emergencias, operación y sin señal. Mantenimiento e info, solo en la campana y la bitácora. */
+export const avisoEnPantalla = (role: string, a: AlertEvent): boolean =>
+  role === "responsable" && ["seguridad", "operacion", "senal"].includes(categoriaAlerta(a));
