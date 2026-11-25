@@ -14,6 +14,8 @@ Environment=EDGE_SENSORES=ac_temp_c,wc_nivel_pct,wc_puerta_abierta
 Environment=EDGE_BROKER_HOST=telematica.example.com
 # FMS Gateway en solo escucha (docs/conexion-can.md). Vacío = sin FMS. can0 debe estar en listen-only.
 #Environment=EDGE_FMS=can0
+# Demo sin autobús: el publicador simula el FMS (velocidad, motor, puertas) en un recorrido de 120 s.
+#Environment=EDGE_FMS=simulado
 EnvironmentFile=-/etc/volvo-edge/edge.env
 WorkingDirectory=/opt/volvo-edge
 ExecStart=/opt/volvo-edge/.venv/bin/python -m volvo_edge.publisher
