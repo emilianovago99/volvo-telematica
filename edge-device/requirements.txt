@@ -1,2 +1,2 @@
 aiomqtt==2.3.0
-python-can==4.4.2  # solo se usa con EDGE_FMS=<interfaz> (FMS Gateway)
+python-can==4.6.1  # solo se usa con EDGE_FMS=<interfaz> (FMS Gateway)
